@@ -1,8 +1,10 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestQuotaAndShortlist(t *testing.T) {
@@ -104,5 +106,122 @@ func TestQuotaAndShortlist(t *testing.T) {
 	saved, _ = st.ListSavedListings()
 	if len(saved) != 0 {
 		t.Fatalf("expected 0 saved after unsave, got %+v", saved)
+	}
+}
+
+func TestUsersSessionsFiltersAndScopedGroups(t *testing.T) {
+	st, err := Open(":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer st.Close()
+
+	u1, err := st.CreateUser("Alice@Example.com", "supersecret1", "Alice")
+	if err != nil {
+		t.Fatalf("create user 1: %v", err)
+	}
+	if u1.Email != "alice@example.com" {
+		t.Fatalf("expected normalized email, got %q", u1.Email)
+	}
+	if _, err := st.CreateUser("alice@example.com", "anotherpass", "Dup"); !errors.Is(err, ErrEmailTaken) {
+		t.Fatalf("expected ErrEmailTaken, got %v", err)
+	}
+
+	if _, err := st.AuthenticateUser("alice@example.com", "wrongpass"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("expected ErrInvalidCredentials, got %v", err)
+	}
+	authed, err := st.AuthenticateUser("alice@example.com", "supersecret1")
+	if err != nil || authed.ID != u1.ID {
+		t.Fatalf("auth failed: user=%+v err=%v", authed, err)
+	}
+
+	// Session lifecycle
+	tok, _, err := st.CreateSession(u1.ID, time.Hour)
+	if err != nil || tok == "" {
+		t.Fatalf("create session: %v", err)
+	}
+	resolved, ok, err := st.GetUserBySessionToken(tok)
+	if err != nil || !ok || resolved.ID != u1.ID {
+		t.Fatalf("resolve session: ok=%v user=%+v err=%v", ok, resolved, err)
+	}
+	if err := st.DeleteSession(tok); err != nil {
+		t.Fatalf("delete session: %v", err)
+	}
+	if _, ok, _ := st.GetUserBySessionToken(tok); ok {
+		t.Fatalf("expected deleted session to be invalid")
+	}
+
+	// Active filter auto-remember + named filter presets
+	err = st.SaveActiveFilterState(u1.ID, ActiveFilterState{
+		MapperJSON:    json.RawMessage(`{"maxMinutes":35}`),
+		SpareRoomJSON: json.RawMessage(`{"maxRentPcm":1200}`),
+	})
+	if err != nil {
+		t.Fatalf("save active filter: %v", err)
+	}
+	active, err := st.GetActiveFilterState(u1.ID)
+	if err != nil || string(active.MapperJSON) != `{"maxMinutes":35}` {
+		t.Fatalf("unexpected active filter: %+v err=%v", active, err)
+	}
+
+	mapperPreset, err := st.UpsertSavedFilter(u1.ID, SavedFilter{
+		Name:       "Work Commute",
+		Kind:       "mapper",
+		MapperJSON: json.RawMessage(`{"maxMinutes":25}`),
+	})
+	if err != nil || mapperPreset.ID == "" {
+		t.Fatalf("upsert mapper preset: %v", err)
+	}
+	srPreset, err := st.UpsertSavedFilter(u1.ID, SavedFilter{
+		Name:          "En-suite Budget",
+		Kind:          "spareroom",
+		SpareRoomJSON: json.RawMessage(`{"ensuite":true,"maxRentPcm":1100}`),
+	})
+	if err != nil || srPreset.ID == "" {
+		t.Fatalf("upsert spareroom preset: %v", err)
+	}
+	coupled, err := st.UpsertSavedFilter(u1.ID, SavedFilter{
+		Name:              "Ideal Setup",
+		Kind:              "coupled",
+		MapperFilterID:    mapperPreset.ID,
+		SpareRoomFilterID: srPreset.ID,
+		MapperJSON:        mapperPreset.MapperJSON,
+		SpareRoomJSON:     srPreset.SpareRoomJSON,
+	})
+	if err != nil || coupled.Kind != "coupled" || coupled.MapperFilterID != mapperPreset.ID || coupled.SpareRoomFilterID != srPreset.ID {
+		t.Fatalf("upsert coupled preset: %+v err=%v", coupled, err)
+	}
+	presets, err := st.ListSavedFilters(u1.ID)
+	if err != nil || len(presets) != 3 {
+		t.Fatalf("unexpected presets: %+v err=%v", presets, err)
+	}
+
+	// Second user isolation for groups and saved listings
+	u2, err := st.CreateUser("bob@example.com", "supersecret2", "Bob")
+	if err != nil {
+		t.Fatalf("create user 2: %v", err)
+	}
+	g1, _ := st.ListUserListingGroups(u1.ID)
+	g2, _ := st.ListUserListingGroups(u2.ID)
+	if len(g1) != 3 || len(g2) != 3 || g1[0].ID == g2[0].ID {
+		t.Fatalf("expected isolated default groups, got g1=%+v g2=%+v", g1, g2)
+	}
+
+	// Saving to another user's group must fail
+	if err := st.SaveUserListingToGroup(u2.ID, "sr-1", g1[0].ID, "hijack"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound saving to another user's group, got %v", err)
+	}
+
+	// Both users can save the same listing independently
+	if err := st.SaveUserListingToGroup(u1.ID, "sr-1", g1[0].ID, "Alice note"); err != nil {
+		t.Fatalf("u1 save: %v", err)
+	}
+	if err := st.SaveUserListingToGroup(u2.ID, "sr-1", g2[1].ID, "Bob note"); err != nil {
+		t.Fatalf("u2 save: %v", err)
+	}
+	s1, _ := st.ListUserSavedListings(u1.ID)
+	s2, _ := st.ListUserSavedListings(u2.ID)
+	if len(s1) != 1 || len(s2) != 1 || s1[0].Note != "Alice note" || s2[0].Note != "Bob note" {
+		t.Fatalf("unexpected isolated saves: s1=%+v s2=%+v", s1, s2)
 	}
 }

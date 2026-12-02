@@ -180,6 +180,46 @@ CREATE TABLE IF NOT EXISTS saved_listings (
 	note TEXT NOT NULL DEFAULT '',
 	created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS users (
+	id TEXT PRIMARY KEY,
+	email TEXT NOT NULL UNIQUE,
+	display_name TEXT NOT NULL,
+	password_hash TEXT NOT NULL,
+	last_filter_json TEXT NOT NULL DEFAULT '{}',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+	token_hash TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL,
+	expires_at TEXT NOT NULL,
+	created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS saved_filters (
+	id TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL,
+	name TEXT NOT NULL,
+	mapper_json TEXT NOT NULL DEFAULT '{}',
+	spareroom_json TEXT NOT NULL DEFAULT '{}',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_saved_listings (
+	user_id TEXT NOT NULL,
+	listing_id TEXT NOT NULL,
+	group_id TEXT NOT NULL,
+	note TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	PRIMARY KEY (user_id, listing_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_saved_filters_user ON saved_filters(user_id);
+CREATE INDEX IF NOT EXISTS idx_user_saved_listings_group ON user_saved_listings(user_id, group_id);
 `
 	_, err := s.db.Exec(schema)
 	if err != nil {
@@ -205,10 +245,15 @@ CREATE TABLE IF NOT EXISTS saved_listings (
 		`ALTER TABLE listings ADD COLUMN gender_pref TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE listings ADD COLUMN rooms_in_property INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE listings ADD COLUMN num_flatmates INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE listing_groups ADD COLUMN user_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE saved_filters ADD COLUMN kind TEXT NOT NULL DEFAULT 'coupled'`,
+		`ALTER TABLE saved_filters ADD COLUMN mapper_filter_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE saved_filters ADD COLUMN spareroom_filter_id TEXT NOT NULL DEFAULT ''`,
 	}
 	for _, stmt := range alterCols {
 		_, _ = s.db.Exec(stmt)
 	}
+	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_listing_groups_user ON listing_groups(user_id)`)
 
 	// Seed default listing groups if none exist yet
 	var groupCount int
