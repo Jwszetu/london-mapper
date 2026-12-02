@@ -74,6 +74,7 @@ export function computeReverseReachability(req: IsochroneRequest): IsochroneResp
 
   const maxMinutes = Math.max(5, req.maxMinutes);
   const maxChanges = req.maxChanges ?? Number.POSITIVE_INFINITY;
+  const walkToStationMinutes = req.walkToStationMinutes ?? 0;
   const walkSpeedKmh = req.walkSpeedKmh ?? 4.8;
   const maxWalkMinutes = req.maxWalkMinutes ?? 14;
   const interchangePenalty = req.interchangePenaltyMinutes ?? 4;
@@ -101,7 +102,7 @@ export function computeReverseReachability(req: IsochroneRequest): IsochroneResp
     }
     const current = queue.splice(minIdx, 1)[0];
 
-    if (current.cost > maxMinutes || current.changes > maxChanges) continue;
+    if (current.cost + walkToStationMinutes > maxMinutes || current.changes > maxChanges) continue;
 
     const stateKey = `${current.stationId}::${current.lineId ?? 'START'}::${current.changes}`;
     const prevCost = bestStateCost.get(stateKey);
@@ -110,15 +111,16 @@ export function computeReverseReachability(req: IsochroneRequest): IsochroneResp
 
     const station = STATION_BY_ID.get(current.stationId);
     if (station) {
+      const totalWithWalk = current.cost + walkToStationMinutes;
       const existing = bestStationResult.get(station.id);
       if (
         !existing ||
-        current.cost < existing.totalMinutes ||
-        (current.cost === existing.totalMinutes && current.changes < existing.changes)
+        totalWithWalk < existing.totalMinutes ||
+        (totalWithWalk === existing.totalMinutes && current.changes < existing.changes)
       ) {
         bestStationResult.set(station.id, {
           station,
-          totalMinutes: current.cost,
+          totalMinutes: totalWithWalk,
           transitMinutes: current.cost,
           changes: current.changes,
           // Reverse path so it reads Origin -> Destination
@@ -136,7 +138,7 @@ export function computeReverseReachability(req: IsochroneRequest): IsochroneResp
 
       const nextCost = current.cost + edge.minutes + (isLineChange ? interchangePenalty : 0);
 
-      if (nextCost > maxMinutes) continue;
+      if (nextCost + walkToStationMinutes > maxMinutes) continue;
 
       const nextKey = `${edge.to}::${edge.lineId}::${nextChanges}`;
       const known = bestStateCost.get(nextKey);

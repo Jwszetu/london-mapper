@@ -30,6 +30,7 @@ export interface IsochroneRequest {
   destinationStationId: string;
   maxMinutes: number;
   maxChanges?: number;
+  walkToStationMinutes?: number;
   walkSpeedKmh?: number;
   maxWalkMinutes?: number;
   interchangePenaltyMinutes?: number;

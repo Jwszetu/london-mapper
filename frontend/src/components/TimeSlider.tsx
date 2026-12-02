@@ -12,12 +12,13 @@ interface TimeSliderProps {
 }
 
 const PRESETS = [15, 30, 45, 60];
+const TICK_MARKS = [5, 15, 30, 45, 60, 75];
 
 export function TimeSlider({
   value,
-  min = 10,
-  max = 60,
-  step = 5,
+  min = 5,
+  max = 75,
+  step = 1,
   isPlaying,
   onChange,
   onTogglePlay,
@@ -51,12 +52,12 @@ export function TimeSlider({
           >
             {isPlaying ? (
               <>
-                <Pause className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                <Pause className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
                 Pause
               </>
             ) : (
               <>
-                <Play className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                <Play className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
                 Grow
               </>
             )}
@@ -64,18 +65,36 @@ export function TimeSlider({
         </div>
       </div>
 
-      <input
-        ref={sliderRef}
-        id={inputId}
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        aria-valuetext={`${value} minutes`}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="time-slider"
-      />
+      <div>
+        <input
+          ref={sliderRef}
+          id={inputId}
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          aria-valuetext={`${value} minutes`}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className="time-slider"
+        />
+
+        {/* Tick graduations */}
+        <div className="-mt-1 flex items-center justify-between px-0.5 font-mono text-[10px] tabular-nums text-slate-400">
+          {TICK_MARKS.map((tick) => (
+            <button
+              key={tick}
+              type="button"
+              onClick={() => onChange(tick)}
+              className={`rounded px-0.5 transition hover:text-teal-700 focus-visible:outline-2 focus-visible:outline-teal-700 ${
+                value === tick ? 'font-bold text-teal-700' : ''
+              }`}
+            >
+              {tick}m
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="flex items-center justify-between gap-1.5">
         {PRESETS.map((preset) => {

@@ -5,14 +5,20 @@ import { MapboxOverlay } from '@deck.gl/mapbox';
 import type { MapboxOverlayProps } from '@deck.gl/mapbox';
 import { GeoJsonLayer, PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import type { PickingInfo } from '@deck.gl/core';
-import { LINE_BY_ID, NETWORK_SEGMENTS, STATION_BY_ID, STATIONS } from '../data/londonTransit';
-import type { IsochroneResponse, ReachableStation, Station } from '../types/transit';
+import { BAND_PALETTE, dissolveDisjointBands } from '../utils/isochroneBands';
+import type { IsochroneResponse, NetworkSegment, ReachableStation, Station, TransitLine } from '../types/transit';
 
 interface LondonMapProps {
+  stations: Station[];
+  segments: NetworkSegment[];
+  stationById: Map<string, Station>;
+  lineById: Map<string, TransitLine>;
   isochrone: IsochroneResponse;
+  hiddenBandIndices: Set<number>;
   hoveredStationId: string | null;
+  inspectedStationId: string | null;
   onHoverStation: (stationId: string | null) => void;
-  onSelectDestination: (station: Station) => void;
+  onInspectStation: (station: Station) => void;
 }
 
 interface SegmentDatum {
@@ -36,21 +42,17 @@ function hexToRgb(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-// Perceptual teal -> emerald -> amber -> coral ramp for stepped bands
-const BAND_COLORS: Array<[number, number, number, number]> = [
-  [15, 118, 110, 95],   // 0-10m: deep teal
-  [16, 185, 129, 75],   // 10-20m: emerald
-  [245, 158, 11, 65],   // 20-30m: amber
-  [249, 115, 22, 55],   // 30-40m: orange
-  [239, 68, 68, 45],    // 40-50m: coral
-  [168, 85, 247, 40],   // 50-60m: violet
-];
-
 export function LondonMap({
+  stations,
+  segments,
+  stationById,
+  lineById,
   isochrone,
+  hiddenBandIndices,
   hoveredStationId,
+  inspectedStationId,
   onHoverStation,
-  onSelectDestination,
+  onInspectStation,
 }: LondonMapProps) {
   const mapRef = useRef<MapRef>(null);
   const [zoom, setZoom] = useState(11.6);
@@ -78,14 +80,30 @@ export function LondonMap({
     });
   }, [isochrone.destination.id, isochrone.destination.lon, isochrone.destination.lat]);
 
+  const usedEdgeKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const r of isochrone.reachableStations) {
+      for (let i = 0; i < r.pathStationIds.length - 1; i += 1) {
+        const a = r.pathStationIds[i];
+        const b = r.pathStationIds[i + 1];
+        const lineId = r.pathLineIds[i];
+        if (!lineId) continue;
+        const [u, v] = a < b ? [a, b] : [b, a];
+        keys.add(`${lineId}|${u}|${v}`);
+      }
+    }
+    return keys;
+  }, [isochrone.reachableStations]);
+
   const segmentsData = useMemo<SegmentDatum[]>(() => {
-    return NETWORK_SEGMENTS.flatMap((seg) => {
-      const from = STATION_BY_ID.get(seg.fromStationId);
-      const to = STATION_BY_ID.get(seg.toStationId);
+    return segments.flatMap((seg) => {
+      const from = stationById.get(seg.fromStationId);
+      const to = stationById.get(seg.toStationId);
       if (!from || !to) return [];
-      const line = LINE_BY_ID.get(seg.lineId);
+      const line = lineById.get(seg.lineId);
       const color = hexToRgb(line?.color ?? '#475569');
-      const isReachable = reachableMap.has(from.id) && reachableMap.has(to.id);
+      const [u, v] = from.id < to.id ? [from.id, to.id] : [to.id, from.id];
+      const isReachable = usedEdgeKeys.has(`${seg.lineId}|${u}|${v}`);
       return [
         {
           lineId: seg.lineId,
@@ -100,19 +118,20 @@ export function LondonMap({
         },
       ];
     });
-  }, [reachableMap]);
+  }, [segments, stationById, lineById, usedEdgeKeys]);
 
   const highlightedRouteSegments = useMemo(() => {
-    if (!hoveredStationId) return [];
-    const r = reachableMap.get(hoveredStationId);
+    const activeId = hoveredStationId ?? inspectedStationId;
+    if (!activeId) return [];
+    const r = reachableMap.get(activeId);
     if (!r || r.pathStationIds.length < 2) return [];
 
     const paths: Array<{ path: [[number, number], [number, number]]; color: [number, number, number] }> = [];
     for (let i = 0; i < r.pathStationIds.length - 1; i += 1) {
-      const a = STATION_BY_ID.get(r.pathStationIds[i]);
-      const b = STATION_BY_ID.get(r.pathStationIds[i + 1]);
+      const a = stationById.get(r.pathStationIds[i]);
+      const b = stationById.get(r.pathStationIds[i + 1]);
       if (!a || !b) continue;
-      const line = LINE_BY_ID.get(r.pathLineIds[i]);
+      const line = lineById.get(r.pathLineIds[i]);
       paths.push({
         path: [
           [a.lon, a.lat],
@@ -122,25 +141,46 @@ export function LondonMap({
       });
     }
     return paths;
-  }, [hoveredStationId, reachableMap]);
+  }, [hoveredStationId, inspectedStationId, reachableMap, stationById, lineById]);
+
+  const disjointBands = useMemo(
+    () => dissolveDisjointBands(isochrone.isochroneBands),
+    [isochrone.isochroneBands]
+  );
+
+  const visibleBands = useMemo(
+    () => ({
+      ...disjointBands,
+      features: disjointBands.features.filter(
+        (f) => !hiddenBandIndices.has(f.properties.bandIndex)
+      ),
+    }),
+    [disjointBands, hiddenBandIndices]
+  );
+
+  const displayStations = useMemo(() => {
+    if (isochrone.destination.id === 'custom-address') {
+      return [...stations, isochrone.destination];
+    }
+    return stations;
+  }, [stations, isochrone.destination]);
 
   const layers = useMemo(() => {
     return [
       new GeoJsonLayer({
         id: 'isochrone-bands',
-        data: isochrone.isochroneBands,
+        data: visibleBands,
         pickable: false,
         stroked: true,
         filled: true,
         lineWidthMinPixels: 1,
         getLineColor: (f) => {
           const idx = (f.properties as { bandIndex?: number })?.bandIndex ?? 0;
-          const base = BAND_COLORS[idx % BAND_COLORS.length];
-          return [base[0], base[1], base[2], 140];
+          return BAND_PALETTE[idx % BAND_PALETTE.length].stroke;
         },
         getFillColor: (f) => {
           const idx = (f.properties as { bandIndex?: number })?.bandIndex ?? 0;
-          return BAND_COLORS[idx % BAND_COLORS.length];
+          return BAND_PALETTE[idx % BAND_PALETTE.length].rgba;
         },
       }),
 
@@ -172,25 +212,26 @@ export function LondonMap({
 
       new ScatterplotLayer<Station>({
         id: 'tube-stations',
-        data: STATIONS,
+        data: displayStations,
         pickable: true,
         radiusUnits: 'pixels',
         stroked: true,
         getPosition: (d) => [d.lon, d.lat],
         getRadius: (d) => {
           if (d.id === isochrone.destination.id) return 9;
-          if (d.id === hoveredStationId) return 7.5;
+          if (d.id === inspectedStationId || d.id === hoveredStationId) return 7.5;
           return reachableMap.has(d.id) ? 5.5 : 4;
         },
-        getLineWidth: (d) => (d.id === isochrone.destination.id ? 3 : 2),
+        getLineWidth: (d) => (d.id === isochrone.destination.id || d.id === inspectedStationId ? 3 : 2),
         getFillColor: (d) => {
           if (d.id === isochrone.destination.id) return [15, 118, 110, 255];
+          if (d.id === inspectedStationId) return [245, 158, 11, 255];
           if (reachableMap.has(d.id)) return [255, 255, 255, 255];
           return [226, 232, 240, 210];
         },
         getLineColor: (d) => {
           if (d.id === isochrone.destination.id) return [255, 255, 255, 255];
-          if (d.id === hoveredStationId) return [15, 118, 110, 255];
+          if (d.id === inspectedStationId || d.id === hoveredStationId) return [15, 118, 110, 255];
           if (reachableMap.has(d.id)) return [15, 23, 42, 235];
           return [100, 116, 139, 150];
         },
@@ -209,15 +250,15 @@ export function LondonMap({
           }
         },
         onClick: (info: PickingInfo<Station>) => {
-          if (info.object) {
-            onSelectDestination(info.object);
+          if (info.object && info.object.id !== isochrone.destination.id) {
+            onInspectStation(info.object);
           }
         },
       }),
 
       new TextLayer<Station>({
         id: 'station-labels',
-        data: STATIONS,
+        data: displayStations,
         pickable: false,
         getPosition: (d) => [d.lon, d.lat],
         getText: (d) => {
@@ -241,14 +282,17 @@ export function LondonMap({
       }),
     ];
   }, [
-    isochrone,
+    displayStations,
+    visibleBands,
+    isochrone.destination.id,
     segmentsData,
     highlightedRouteSegments,
     reachableMap,
     hoveredStationId,
+    inspectedStationId,
     zoom,
     onHoverStation,
-    onSelectDestination,
+    onInspectStation,
   ]);
 
   return (
@@ -286,7 +330,7 @@ export function LondonMap({
 
           <div className="mt-1 flex flex-wrap items-center gap-1">
             {hoverInfo.station.lines.map((lineId) => {
-              const line = LINE_BY_ID.get(lineId);
+              const line = lineById.get(lineId);
               if (!line) return null;
               return (
                 <span
@@ -324,7 +368,7 @@ export function LondonMap({
           </div>
           {hoverInfo.station.id !== isochrone.destination.id && (
             <div className="mt-0.5 text-[10px] text-slate-400">
-              Click station to set as destination
+              Click station for route details
             </div>
           )}
         </div>

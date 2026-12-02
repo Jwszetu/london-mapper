@@ -1,32 +1,45 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { MapPin, Search, X } from 'lucide-react';
-import { LINE_BY_ID } from '../data/londonTransit';
-import { searchStations } from '../services/dummyRouter';
-import type { Station } from '../types/transit';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Building2, MapPin, Search, X } from 'lucide-react';
+import { fetchGeocode } from '../services/apiClient';
+import type { GeocodeResult } from '../services/apiClient';
+import type { Station, TransitLine } from '../types/transit';
 
 interface StationAutocompleteProps {
-  selectedStation: Station;
+  stations: Station[];
+  lineById: Map<string, TransitLine>;
+  selectedLabel: string;
+  selectedStationId: string;
+  isBackendLive: boolean;
   onSelectStation: (station: Station) => void;
+  onSelectAddress: (addr: GeocodeResult) => void;
 }
 
+type OptionItem =
+  | { kind: 'station'; station: Station }
+  | { kind: 'address'; address: GeocodeResult };
+
 export function StationAutocomplete({
-  selectedStation,
+  stations,
+  lineById,
+  selectedLabel,
+  selectedStationId,
+  isBackendLive,
   onSelectStation,
+  onSelectAddress,
 }: StationAutocompleteProps) {
   const inputId = useId();
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const [query, setQuery] = useState(selectedStation.name);
+  const [query, setQuery] = useState(selectedLabel);
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [addressResults, setAddressResults] = useState<GeocodeResult[]>([]);
 
-  // Sync display text when user selects a station by clicking the map
   useEffect(() => {
-    setQuery(selectedStation.name);
-  }, [selectedStation]);
+    setQuery(selectedLabel);
+  }, [selectedLabel]);
 
-  // Close dropdown on outside pointer down
   useEffect(() => {
     function handleOutside(e: PointerEvent) {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
@@ -37,11 +50,58 @@ export function StationAutocomplete({
     return () => document.removeEventListener('pointerdown', handleOutside);
   }, []);
 
-  const results = searchStations(query === selectedStation.name && !isOpen ? '' : query);
+  // Debounced free address/postcode search (Postcodes.io + Photon OSM) via Go backend
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!isOpen || !isBackendLive || trimmed.length < 3 || trimmed === selectedLabel) {
+      setAddressResults([]);
+      return;
+    }
 
-  function selectItem(station: Station) {
-    onSelectStation(station);
-    setQuery(station.name);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      fetchGeocode(trimmed, controller.signal)
+        .then((res) => setAddressResults(res))
+        .catch(() => {});
+    }, 280);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, isOpen, isBackendLive, selectedLabel]);
+
+  const options = useMemo<OptionItem[]>(() => {
+    const raw = query === selectedLabel && !isOpen ? '' : query;
+    const q = raw.trim().toLowerCase();
+
+    const matchedStations = (!q
+      ? stations.slice(0, 10)
+      : stations
+          .filter(
+            (s) =>
+              s.name.toLowerCase().includes(q) ||
+              (s.area && s.area.toLowerCase().includes(q)) ||
+              (s.outwardCode && s.outwardCode.toLowerCase().includes(q))
+          )
+          .slice(0, 7)
+    ).map<OptionItem>((station) => ({ kind: 'station', station }));
+
+    const matchedAddresses = addressResults
+      .slice(0, 5)
+      .map<OptionItem>((address) => ({ kind: 'address', address }));
+
+    return [...matchedStations, ...matchedAddresses];
+  }, [query, selectedLabel, isOpen, stations, addressResults]);
+
+  function selectOption(opt: OptionItem) {
+    if (opt.kind === 'station') {
+      onSelectStation(opt.station);
+      setQuery(opt.station.name);
+    } else {
+      onSelectAddress(opt.address);
+      setQuery(opt.address.label);
+    }
     setIsOpen(false);
   }
 
@@ -55,16 +115,16 @@ export function StationAutocomplete({
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActiveIndex((prev) => (prev + 1) % Math.max(1, results.length));
+      setActiveIndex((prev) => (prev + 1) % Math.max(1, options.length));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setActiveIndex((prev) => (prev - 1 + Math.max(1, results.length)) % Math.max(1, results.length));
-    } else if (e.key === 'Enter' && results[activeIndex]) {
+      setActiveIndex((prev) => (prev - 1 + Math.max(1, options.length)) % Math.max(1, options.length));
+    } else if (e.key === 'Enter' && options[activeIndex]) {
       e.preventDefault();
-      selectItem(results[activeIndex]);
+      selectOption(options[activeIndex]);
     } else if (e.key === 'Escape') {
       setIsOpen(false);
-      setQuery(selectedStation.name);
+      setQuery(selectedLabel);
     }
   }
 
@@ -74,7 +134,7 @@ export function StationAutocomplete({
         htmlFor={inputId}
         className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500"
       >
-        Destination Station
+        Destination (Station, Address, or Postcode)
       </label>
 
       <div className="relative flex items-center">
@@ -90,7 +150,7 @@ export function StationAutocomplete({
           aria-expanded={isOpen}
           aria-controls={listboxId}
           aria-activedescendant={
-            isOpen && results[activeIndex] ? `${listboxId}-${results[activeIndex].id}` : undefined
+            isOpen && options[activeIndex] ? `${listboxId}-${activeIndex}` : undefined
           }
           value={query}
           onFocus={() => {
@@ -103,13 +163,13 @@ export function StationAutocomplete({
             setActiveIndex(0);
           }}
           onKeyDown={handleKeyDown}
-          placeholder="Type station, area, or postcode..."
+          placeholder="e.g. King's Cross, EC2N 4AG, 100 Bishopsgate..."
           className="min-h-10 w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-8 text-sm font-medium text-slate-900 shadow-xs transition placeholder:text-slate-400 focus:border-teal-600 focus:outline-2 focus:outline-teal-600/20"
         />
         {query && (
           <button
             type="button"
-            aria-label="Clear station search"
+            aria-label="Clear destination search"
             onClick={() => {
               setQuery('');
               setIsOpen(true);
@@ -126,27 +186,83 @@ export function StationAutocomplete({
         <ul
           id={listboxId}
           role="listbox"
-          aria-label="London Tube stations"
+          aria-label="London stations and addresses"
           className="absolute z-50 mt-1.5 max-h-64 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-xl"
         >
-          {results.length === 0 ? (
+          {options.length === 0 ? (
             <li className="px-3 py-2.5 text-xs text-slate-500">
-              No matching stations in current dummy dataset.
+              No matching stations or London addresses found.
             </li>
           ) : (
-            results.map((station, index) => {
+            options.map((opt, index) => {
               const isHighlighted = index === activeIndex;
-              const isSelected = station.id === selectedStation.id;
+              if (opt.kind === 'station') {
+                const station = opt.station;
+                const isSelected = station.id === selectedStationId;
+                return (
+                  <li
+                    key={`st-${station.id}`}
+                    id={`${listboxId}-${index}`}
+                    role="option"
+                    aria-selected={isSelected}
+                    onMouseEnter={() => setActiveIndex(index)}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      selectOption(opt);
+                    }}
+                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-sm transition ${
+                      isHighlighted ? 'bg-teal-50 text-teal-950' : 'text-slate-800 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 truncate font-medium">
+                        <MapPin
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            isSelected ? 'text-teal-700' : 'text-slate-400'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{station.name}</span>
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-1.5 pl-5 text-[11px] text-slate-500">
+                        <span>Zone {station.zone}</span>
+                        {station.outwardCode && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono">{station.outwardCode}</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {station.lines.slice(0, 4).map((lineId) => {
+                        const line = lineById.get(lineId);
+                        if (!line) return null;
+                        return (
+                          <span
+                            key={lineId}
+                            title={line.name}
+                            className="h-2.5 w-2.5 rounded-full ring-1 ring-black/10"
+                            style={{ backgroundColor: line.color }}
+                          />
+                        );
+                      })}
+                    </div>
+                  </li>
+                );
+              }
+
+              const addr = opt.address;
               return (
                 <li
-                  key={station.id}
-                  id={`${listboxId}-${station.id}`}
+                  key={`addr-${addr.label}-${addr.lat}`}
+                  id={`${listboxId}-${index}`}
                   role="option"
-                  aria-selected={isSelected}
+                  aria-selected={false}
                   onMouseEnter={() => setActiveIndex(index)}
                   onMouseDown={(e) => {
                     e.preventDefault();
-                    selectItem(station);
+                    selectOption(opt);
                   }}
                   className={`flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-sm transition ${
                     isHighlighted ? 'bg-teal-50 text-teal-950' : 'text-slate-800 hover:bg-slate-50'
@@ -154,37 +270,12 @@ export function StationAutocomplete({
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 truncate font-medium">
-                      <MapPin
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          isSelected ? 'text-teal-700' : 'text-slate-400'
-                        }`}
-                        aria-hidden="true"
-                      />
-                      <span className="truncate">{station.name}</span>
+                      <Building2 className="h-3.5 w-3.5 shrink-0 text-teal-700" aria-hidden="true" />
+                      <span className="truncate">{addr.label}</span>
                     </div>
-                    <div className="mt-0.5 flex items-center gap-1.5 pl-5 text-[11px] text-slate-500">
-                      <span>Zone {station.zone}</span>
-                      {station.outwardCode && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono">{station.outwardCode}</span>
-                        </>
-                      )}
+                    <div className="mt-0.5 pl-5 text-[11px] text-slate-500">
+                      {addr.source === 'postcodes.io' ? 'UK Postcode' : 'London Address (OSM)'}
                     </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    {station.lines.slice(0, 4).map((lineId) => {
-                      const line = LINE_BY_ID.get(lineId);
-                      if (!line) return null;
-                      return (
-                        <span
-                          key={lineId}
-                          title={line.name}
-                          className="h-2.5 w-2.5 rounded-full ring-1 ring-black/10"
-                          style={{ backgroundColor: line.color }}
-                        />
-                      );
-                    })}
                   </div>
                 </li>
               );
