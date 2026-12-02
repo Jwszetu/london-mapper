@@ -146,6 +146,283 @@ export async function removeShortlist(stationId: string): Promise<ShortlistItem[
   return data.items ?? [];
 }
 
+export interface Listing {
+  id: string;
+  source: string;
+  title: string;
+  description: string;
+  pricePcm: number;
+  prevPricePcm?: number;
+  billsIncluded: boolean;
+  roomType: string;
+  area: string;
+  postcode: string;
+  lat: number;
+  lon: number;
+  url: string;
+  imageUrl?: string;
+  availableFrom?: string;
+  nearestStation?: string;
+  status?: 'active' | 'gone';
+  firstSeenAt?: string;
+  lastSeenAt?: string;
+  ensuite?: boolean;
+  furnished?: string;
+  livingRoom?: boolean;
+  parking?: boolean;
+  petsAllowed?: boolean;
+  smokingOk?: boolean;
+  shortLets?: boolean;
+  freeToContact?: boolean;
+  postedBy?: string;
+  shareType?: string;
+  genderPref?: string;
+  roomsInProperty?: number;
+  numFlatmates?: number;
+  createdAt?: string;
+}
+
+export interface ListingStats {
+  active: number;
+  gone: number;
+  newLast24h: number;
+  priceDrops: number;
+}
+
+export interface SyncJobStatus {
+  running: boolean;
+  mode: string;
+  startedAt?: string;
+  finishedAt?: string;
+  areasTotal: number;
+  areasDone: number;
+  currentArea?: string;
+  cardsSeen: number;
+  newSaved: number;
+  touchedExisting: number;
+  markedGone: number;
+  errors: number;
+  lastError?: string;
+  stats: ListingStats;
+}
+
+export interface ListingGroup {
+  id: string;
+  name: string;
+  color: string;
+  createdAt?: string;
+}
+
+export interface SavedListing {
+  listingId: string;
+  groupId: string;
+  note: string;
+  createdAt?: string;
+}
+
+export interface ListingGroupsPayload {
+  groups: ListingGroup[];
+  saved: SavedListing[];
+}
+
+export interface SpareRoomFilters {
+  minRentPcm?: number;
+  maxRentPcm?: number;
+  billsIncluded?: boolean;
+  noDeposit?: boolean;
+  showRooms?: boolean;
+  showOneBeds?: boolean;
+  showBuddyUps?: boolean;
+  roomType?: '' | 'double' | 'single';
+  minBeds?: number;
+  maxBeds?: number;
+  maxFlatmates?: number;
+  ensuite?: boolean;
+  furnished?: '' | 'Y' | 'N';
+  minTermMonths?: number;
+  maxTermMonths?: number;
+  shortLets?: boolean;
+  daysAvailable?: '' | '7 days a week' | 'Mon to Fri only' | 'Weekends only';
+  livingRoom?: boolean;
+  parking?: boolean;
+  disabledAccess?: boolean;
+  photosOnly?: boolean;
+  freeToContact?: boolean;
+  postedBy?: '' | 'private_landlords' | 'flatmates' | 'live_in' | 'live_out';
+  roomsFor?: '' | 'females' | 'males' | 'couples';
+  excludeCouples?: boolean;
+  shareType?: '' | 'P' | 'S';
+  genderFilter?: '' | 'females' | 'males' | 'mixed';
+  smoking?: '' | 'Y' | 'N';
+  petsAllowed?: boolean;
+  vegetarians?: boolean;
+  gayShare?: boolean;
+  minAge?: number;
+  maxAge?: number;
+  keyword?: string;
+  // Local DB lifecycle & saved group filters
+  onlyNew?: boolean;
+  onlyPriceDrops?: boolean;
+  includeGone?: boolean;
+  onlySaved?: boolean;
+  selectedGroupId?: string;
+}
+
+export interface ScrapeSpareRoomResult {
+  fetchedCards: number;
+  newSaved: number;
+  skippedExisting: number;
+  errors: number;
+  total: number;
+  listings: Listing[];
+}
+
+export interface ListingSpecPair {
+  key: string;
+  value: string;
+}
+
+export interface ListingDetails {
+  photos: string[];
+  fullDescription: string;
+  specs: ListingSpecPair[];
+}
+
+export async function fetchListingDetails(
+  id: string,
+  signal?: AbortSignal
+): Promise<ListingDetails> {
+  const res = await fetch(`/api/listings/${encodeURIComponent(id)}/details`, { signal });
+  if (!res.ok) throw new Error(`GET /api/listings/${id}/details failed: ${res.status}`);
+  return res.json();
+}
+
+export async function fetchListings(
+  includeGone = false,
+  signal?: AbortSignal
+): Promise<Listing[]> {
+  const res = await fetch(
+    `/api/listings${includeGone ? '?includeGone=true' : ''}`,
+    { signal }
+  );
+  if (!res.ok) throw new Error(`GET /api/listings failed: ${res.status}`);
+  const data = await res.json();
+  return data.listings ?? [];
+}
+
+export async function startLondonSync(params: {
+  filters?: SpareRoomFilters;
+  maxPagesPerArea?: number;
+}): Promise<SyncJobStatus> {
+  const res = await fetch('/api/listings/sync/london', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  return res.json();
+}
+
+export async function startRadiusSync(params: {
+  anchors: string[];
+  filters?: SpareRoomFilters;
+  milesRadius?: number;
+  maxPagesPerAnchor?: number;
+}): Promise<SyncJobStatus> {
+  const res = await fetch('/api/listings/sync/radius', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  return res.json();
+}
+
+export async function fetchSyncStatus(signal?: AbortSignal): Promise<SyncJobStatus> {
+  const res = await fetch('/api/listings/sync/status', { signal });
+  if (!res.ok) throw new Error(`GET /api/listings/sync/status failed: ${res.status}`);
+  return res.json();
+}
+
+export async function stopSyncJob(): Promise<SyncJobStatus> {
+  const res = await fetch('/api/listings/sync/stop', { method: 'POST' });
+  return res.json();
+}
+
+export async function fetchListingGroups(signal?: AbortSignal): Promise<ListingGroupsPayload> {
+  const res = await fetch('/api/listing-groups', { signal });
+  if (!res.ok) throw new Error(`GET /api/listing-groups failed: ${res.status}`);
+  return res.json();
+}
+
+export async function createListingGroup(name: string, color: string): Promise<ListingGroupsPayload> {
+  const res = await fetch('/api/listing-groups', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, color }),
+  });
+  if (!res.ok) throw new Error(`POST /api/listing-groups failed: ${res.status}`);
+  return res.json();
+}
+
+export async function deleteListingGroup(id: string): Promise<ListingGroupsPayload> {
+  const res = await fetch(`/api/listing-groups/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw new Error(`DELETE /api/listing-groups failed: ${res.status}`);
+  return res.json();
+}
+
+export async function saveListingToGroup(
+  listingId: string,
+  groupId: string,
+  note = ''
+): Promise<ListingGroupsPayload> {
+  const res = await fetch(`/api/listings/${encodeURIComponent(listingId)}/save`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ groupId, note }),
+  });
+  if (!res.ok) throw new Error(`POST /api/listings/${listingId}/save failed: ${res.status}`);
+  return res.json();
+}
+
+export async function unsaveListing(listingId: string): Promise<ListingGroupsPayload> {
+  const res = await fetch(`/api/listings/${encodeURIComponent(listingId)}/save`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw new Error(`DELETE /api/listings/${listingId}/save failed: ${res.status}`);
+  return res.json();
+}
+
+export async function scrapeSpareRoomListings(params: {
+  postcodes?: string[];
+  searchUrl?: string;
+  filters?: SpareRoomFilters;
+  maxRentPcm?: number;
+  maxListings?: number;
+  replaceSample?: boolean;
+  replaceAll?: boolean;
+}): Promise<ScrapeSpareRoomResult> {
+  const res = await fetch('/api/listings/scrape/spareroom', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody.error || `POST /api/listings/scrape/spareroom failed: ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function seedSampleListings(replace = true): Promise<Listing[]> {
+  const res = await fetch(`/api/listings/seed${replace ? '?replace=true' : ''}`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw new Error(`POST /api/listings/seed failed: ${res.status}`);
+  const data = await res.json();
+  return data.listings ?? [];
+}
+
 export async function requestDrilldown(params: {
   stationId: string;
   destinationStationId: string;

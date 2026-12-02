@@ -17,14 +17,37 @@ import {
 import { computeReverseReachability } from './services/dummyRouter';
 import {
   addShortlist,
+  createListingGroup,
+  deleteListingGroup,
   fetchIsochrone,
+  fetchListingGroups,
+  fetchListings,
   fetchNetwork,
   fetchShortlist,
+  fetchSyncStatus,
   fetchUsage,
   removeShortlist,
   requestDrilldown,
+  saveListingToGroup,
+  startLondonSync,
+  startRadiusSync,
+  stopSyncJob,
+  unsaveListing,
 } from './services/apiClient';
-import type { DrilldownResult, GeocodeResult, ShortlistItem, UsagePayload } from './services/apiClient';
+import type {
+  DrilldownResult,
+  GeocodeResult,
+  Listing,
+  ListingGroup,
+  SavedListing,
+  ShortlistItem,
+  SpareRoomFilters,
+  SyncJobStatus,
+  UsagePayload,
+} from './services/apiClient';
+import { dissolveDisjointBands } from './utils/isochroneBands';
+import { extractReachableStationAnchors, filterListingsInBands } from './utils/listingFilter';
+import type { MatchedListing } from './utils/listingFilter';
 import { StationAutocomplete } from './components/StationAutocomplete';
 import { TimeSlider } from './components/TimeSlider';
 import { ChangesSlider } from './components/ChangesSlider';
@@ -33,6 +56,8 @@ import { DrilldownDrawer } from './components/DrilldownDrawer';
 import { MapLegend } from './components/MapLegend';
 import { SettingsPopover } from './components/SettingsPopover';
 import { CommuteTimeControl } from './components/CommuteTimeControl';
+import { SpareRoomFiltersPanel } from './components/SpareRoomFiltersPanel';
+import { ListingModal } from './components/ListingModal';
 import type { CommuteDirection, DayType } from './components/CommuteTimeControl';
 import type { IsochroneResponse, NetworkSegment, Station, TransitLine } from './types/transit';
 
@@ -75,6 +100,15 @@ export default function App() {
   const [drilldownError, setDrilldownError] = useState<string | null>(null);
   const [drilldownResult, setDrilldownResult] = useState<DrilldownResult | null>(null);
 
+  // Stage 3: Rental listings, saved groups & background sync state
+  const [listings, setListings] = useState<Listing[]>([]);
+  const [listingGroups, setListingGroups] = useState<ListingGroup[]>([]);
+  const [savedListings, setSavedListings] = useState<SavedListing[]>([]);
+  const [showListings, setShowListings] = useState<boolean>(true);
+  const [spareRoomFilters, setSpareRoomFilters] = useState<SpareRoomFilters>({});
+  const [selectedListingId, setSelectedListingId] = useState<string | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncJobStatus | null>(null);
+
   const connectToBackend = useCallback((signal?: AbortSignal) => {
     setIsConnecting(true);
     fetchNetwork(signal)
@@ -90,6 +124,14 @@ export default function App() {
 
         fetchUsage(signal).then(setUsage).catch(() => {});
         fetchShortlist(signal).then(setShortlist).catch(() => {});
+        fetchListings(false, signal).then(setListings).catch(() => {});
+        fetchListingGroups(signal)
+          .then((res) => {
+            setListingGroups(res.groups);
+            setSavedListings(res.saved);
+          })
+          .catch(() => {});
+        fetchSyncStatus(signal).then(setSyncStatus).catch(() => {});
       })
       .catch(() => {
         // Go backend not running yet — keep dummy dataset seamlessly
@@ -178,6 +220,168 @@ export default function App() {
       searchAreas: { outwardCodes: [], areas: [] },
     };
   }, [dataSource, backendIsochrone, dummyIsochrone, selectedStation, maxMinutes]);
+
+  const disjointBands = useMemo(
+    () => dissolveDisjointBands(isochrone.isochroneBands),
+    [isochrone.isochroneBands]
+  );
+
+  const visibleBands = useMemo(
+    () => ({
+      ...disjointBands,
+      features: disjointBands.features.filter(
+        (f) => !hiddenBandIndices.has(f.properties.bandIndex)
+      ),
+    }),
+    [disjointBands, hiddenBandIndices]
+  );
+
+  const groupById = useMemo(
+    () => new Map<string, ListingGroup>(listingGroups.map((g) => [g.id, g])),
+    [listingGroups]
+  );
+
+  const savedByListingId = useMemo(
+    () => new Map<string, SavedListing>(savedListings.map((s) => [s.listingId, s])),
+    [savedListings]
+  );
+
+  const matchedListings = useMemo(
+    () =>
+      filterListingsInBands(
+        listings,
+        visibleBands,
+        spareRoomFilters,
+        savedByListingId,
+        groupById
+      ),
+    [listings, visibleBands, spareRoomFilters, savedByListingId, groupById]
+  );
+
+  const selectedListing: MatchedListing | null = useMemo(() => {
+    if (!selectedListingId) return null;
+    return matchedListings.find((m) => m.listing.id === selectedListingId) ?? null;
+  }, [selectedListingId, matchedListings]);
+
+  async function handleSaveListingToGroup(listingId: string, groupId: string, note: string) {
+    try {
+      const res = await saveListingToGroup(listingId, groupId, note);
+      setListingGroups(res.groups);
+      setSavedListings(res.saved);
+    } catch {
+      // Ignore
+    }
+  }
+
+  async function handleUnsaveListing(listingId: string) {
+    try {
+      const res = await unsaveListing(listingId);
+      setListingGroups(res.groups);
+      setSavedListings(res.saved);
+    } catch {
+      // Ignore
+    }
+  }
+
+  async function handleCreateListingGroup(name: string, color: string) {
+    try {
+      const res = await createListingGroup(name, color);
+      setListingGroups(res.groups);
+      setSavedListings(res.saved);
+    } catch {
+      // Ignore
+    }
+  }
+
+  async function handleDeleteListingGroup(id: string) {
+    try {
+      const res = await deleteListingGroup(id);
+      setListingGroups(res.groups);
+      setSavedListings(res.saved);
+    } catch {
+      // Ignore
+    }
+  }
+
+  // Re-fetch listings when user toggles "Show gone"
+  useEffect(() => {
+    if (dataSource === 'dummy') return;
+    const controller = new AbortController();
+    fetchListings(Boolean(spareRoomFilters.includeGone), controller.signal)
+      .then(setListings)
+      .catch(() => {});
+    return () => controller.abort();
+  }, [dataSource, spareRoomFilters.includeGone]);
+
+  // Poll sync job status while running and stream newly saved listings onto the map
+  useEffect(() => {
+    if (dataSource === 'dummy' || !syncStatus?.running) return;
+    let lastSaved = syncStatus.newSaved;
+    const timer = window.setInterval(async () => {
+      try {
+        const next = await fetchSyncStatus();
+        setSyncStatus(next);
+        if (next.newSaved !== lastSaved || !next.running) {
+          lastSaved = next.newSaved;
+          const fresh = await fetchListings(Boolean(spareRoomFilters.includeGone));
+          setListings(fresh);
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [dataSource, syncStatus?.running, syncStatus?.newSaved, spareRoomFilters.includeGone]);
+
+  async function handleStartRadiusSync() {
+    const anchors = extractReachableStationAnchors(isochrone.reachableStations);
+    try {
+      const st = await startRadiusSync({
+        anchors,
+        filters: spareRoomFilters,
+        milesRadius: 1,
+        maxPagesPerAnchor: 2,
+      });
+      setSyncStatus(st);
+      setShowListings(true);
+    } catch {
+      // Ignore
+    }
+  }
+
+  async function handleStartLondonSync() {
+    try {
+      const st = await startLondonSync({
+        filters: spareRoomFilters,
+        maxPagesPerArea: 4,
+      });
+      setSyncStatus(st);
+      setShowListings(true);
+    } catch {
+      // Ignore
+    }
+  }
+
+  async function handleStopSync() {
+    try {
+      const st = await stopSyncJob();
+      setSyncStatus(st);
+      const fresh = await fetchListings(Boolean(spareRoomFilters.includeGone));
+      setListings(fresh);
+    } catch {
+      // Ignore
+    }
+  }
+
+  function handleInspectNearestStationByName(stationName: string) {
+    const q = stationName.toLowerCase().trim();
+    const match =
+      stations.find((s) => s.name.toLowerCase() === q) ??
+      stations.find((s) => s.name.toLowerCase().includes(q));
+    if (match) {
+      runStationDrilldown(match.id);
+    }
+  }
 
   function handleSelectStation(station: Station) {
     setCustomDestination(null);
@@ -316,11 +520,15 @@ export default function App() {
           stationById={stationById}
           lineById={lineById}
           isochrone={isochrone}
-          hiddenBandIndices={hiddenBandIndices}
+          visibleBands={visibleBands}
+          matchedListings={matchedListings}
+          showListings={showListings}
+          selectedListingId={selectedListingId}
           hoveredStationId={hoveredStationId}
           inspectedStationId={inspectedStationId}
           onHoverStation={setHoveredStationId}
           onInspectStation={(st) => runStationDrilldown(st.id)}
+          onSelectListing={(m) => setSelectedListingId(m.listing.id)}
         />
       </main>
 
@@ -615,8 +823,8 @@ export default function App() {
         onShowAllBands={() => setHiddenBandIndices(new Set())}
       />
 
-      {/* Stage 2: Route Details Drawer */}
-      {inspectedStation && (
+      {/* Right-Hand Panel: Route Details Drawer (when inspecting a station) OR SpareRoom Filters */}
+      {inspectedStation ? (
         <DrilldownDrawer
           station={inspectedStation}
           destination={isochrone.destination}
@@ -632,7 +840,37 @@ export default function App() {
           onToggleShortlist={() => handleToggleShortlist(inspectedStation)}
           onClose={() => setInspectedStationId(null)}
         />
+      ) : (
+        <SpareRoomFiltersPanel
+          filters={spareRoomFilters}
+          showListings={showListings}
+          inRadiusCount={matchedListings.length}
+          totalCount={listings.length}
+          isBackendLive={dataSource !== 'dummy'}
+          syncStatus={syncStatus}
+          groups={listingGroups}
+          savedListings={savedListings}
+          onChangeFilters={setSpareRoomFilters}
+          onResetFilters={() => setSpareRoomFilters({})}
+          onToggleShow={setShowListings}
+          onStartRadiusSync={handleStartRadiusSync}
+          onStartLondonSync={handleStartLondonSync}
+          onStopSync={handleStopSync}
+          onCreateGroup={handleCreateListingGroup}
+          onDeleteGroup={handleDeleteListingGroup}
+        />
       )}
+
+      {/* Stage 3: Rental Listing Detail Modal */}
+      <ListingModal
+        matched={selectedListing}
+        destinationName={isochrone.destination.name}
+        groups={listingGroups}
+        onSaveToGroup={handleSaveListingToGroup}
+        onUnsave={handleUnsaveListing}
+        onClose={() => setSelectedListingId(null)}
+        onInspectNearestStation={handleInspectNearestStationByName}
+      />
 
       {/* Polite live region for screen reader updates */}
       <div className="visually-hidden" aria-live="polite">

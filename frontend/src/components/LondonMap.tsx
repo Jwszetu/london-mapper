@@ -1,12 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import Map, { NavigationControl, useControl } from 'react-map-gl/maplibre';
+import Map, { Marker, NavigationControl, useControl } from 'react-map-gl/maplibre';
 import type { MapRef } from 'react-map-gl/maplibre';
 import { MapboxOverlay } from '@deck.gl/mapbox';
 import type { MapboxOverlayProps } from '@deck.gl/mapbox';
 import { GeoJsonLayer, PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import type { PickingInfo } from '@deck.gl/core';
-import { BAND_PALETTE, dissolveDisjointBands } from '../utils/isochroneBands';
-import type { IsochroneResponse, NetworkSegment, ReachableStation, Station, TransitLine } from '../types/transit';
+import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
+import { BAND_PALETTE } from '../utils/isochroneBands';
+import type { MatchedListing } from '../utils/listingFilter';
+import type {
+  IsochroneBandProperties,
+  IsochroneResponse,
+  NetworkSegment,
+  ReachableStation,
+  Station,
+  TransitLine,
+} from '../types/transit';
 
 interface LondonMapProps {
   stations: Station[];
@@ -14,11 +23,15 @@ interface LondonMapProps {
   stationById: Map<string, Station>;
   lineById: Map<string, TransitLine>;
   isochrone: IsochroneResponse;
-  hiddenBandIndices: Set<number>;
+  visibleBands: FeatureCollection<Polygon | MultiPolygon, IsochroneBandProperties>;
+  matchedListings: MatchedListing[];
+  showListings: boolean;
+  selectedListingId: string | null;
   hoveredStationId: string | null;
   inspectedStationId: string | null;
   onHoverStation: (stationId: string | null) => void;
   onInspectStation: (station: Station) => void;
+  onSelectListing: (matched: MatchedListing) => void;
 }
 
 interface SegmentDatum {
@@ -48,14 +61,19 @@ export function LondonMap({
   stationById,
   lineById,
   isochrone,
-  hiddenBandIndices,
+  visibleBands,
+  matchedListings,
+  showListings,
+  selectedListingId,
   hoveredStationId,
   inspectedStationId,
   onHoverStation,
   onInspectStation,
+  onSelectListing,
 }: LondonMapProps) {
   const mapRef = useRef<MapRef>(null);
   const [zoom, setZoom] = useState(11.6);
+  const [hoveredListingId, setHoveredListingId] = useState<string | null>(null);
   const [hoverInfo, setHoverInfo] = useState<{
     x: number;
     y: number;
@@ -142,21 +160,6 @@ export function LondonMap({
     }
     return paths;
   }, [hoveredStationId, inspectedStationId, reachableMap, stationById, lineById]);
-
-  const disjointBands = useMemo(
-    () => dissolveDisjointBands(isochrone.isochroneBands),
-    [isochrone.isochroneBands]
-  );
-
-  const visibleBands = useMemo(
-    () => ({
-      ...disjointBands,
-      features: disjointBands.features.filter(
-        (f) => !hiddenBandIndices.has(f.properties.bandIndex)
-      ),
-    }),
-    [disjointBands, hiddenBandIndices]
-  );
 
   const displayStations = useMemo(() => {
     if (isochrone.destination.id === 'custom-address') {
@@ -314,6 +317,163 @@ export function LondonMap({
       >
         <NavigationControl position="bottom-right" />
         <DeckOverlay layers={layers} interleaved={true} />
+
+        {showListings &&
+          matchedListings.map((m) => {
+            const isHovered = hoveredListingId === m.listing.id;
+            const isSelected = selectedListingId === m.listing.id;
+            const bandColor = BAND_PALETTE[m.bandIndex % BAND_PALETTE.length];
+            const active = isHovered || isSelected;
+            const groupColor = m.savedGroup?.color;
+
+            return (
+              <Marker
+                key={m.listing.id}
+                longitude={m.listing.lon}
+                latitude={m.listing.lat}
+                anchor="bottom"
+                style={{ zIndex: active ? 40 : groupColor ? 22 : 10 }}
+              >
+                <div className="relative flex flex-col items-center">
+                  {/* Hover preview card (Airbnb / Booking.com style) */}
+                  {isHovered && (
+                    <div className="pointer-events-none absolute bottom-full left-1/2 z-40 mb-2 w-64 -translate-x-1/2 rounded-xl border border-slate-200/90 bg-white/98 p-3 text-left shadow-xl backdrop-blur-sm">
+                      {m.savedGroup && (
+                        <div className="mb-1.5 flex items-center gap-1.5">
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
+                            style={{ backgroundColor: m.savedGroup.color }}
+                          >
+                            ♥ {m.savedGroup.name}
+                          </span>
+                          {m.savedNote && (
+                            <span className="truncate text-[10px] italic text-slate-500">
+                              {m.savedNote}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-sm font-extrabold tabular-nums text-slate-900">
+                          £{m.listing.pricePcm.toLocaleString()}
+                          <span className="ml-0.5 font-sans text-[10px] font-medium text-slate-500">
+                            /mo
+                          </span>
+                        </span>
+                        <span
+                          className="rounded-full border px-1.5 py-0.5 text-[10px] font-semibold text-slate-800"
+                          style={{
+                            backgroundColor: bandColor.cssFill,
+                            borderColor: bandColor.cssBorder,
+                          }}
+                        >
+                          {m.bandLabel}
+                        </span>
+                      </div>
+                      <div className="mt-1 line-clamp-1 text-xs font-bold text-slate-900">
+                        {m.listing.title}
+                      </div>
+                      <div className="mt-0.5 text-[10px] font-medium text-slate-500">
+                        {[
+                          m.listing.roomType,
+                          m.listing.roomsInProperty ? `${m.listing.roomsInProperty} rooms` : '',
+                          m.listing.numFlatmates ? `${m.listing.numFlatmates} mates` : '',
+                          m.listing.area,
+                          m.listing.postcode,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                        {m.listing.billsIncluded ? ' · Bills incl.' : ''}
+                      </div>
+                      {m.listing.description && (
+                        <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-slate-600">
+                          {m.listing.description}
+                        </p>
+                      )}
+                      <div className="mt-1.5 text-[10px] font-semibold text-teal-700">
+                        Click pin to view listing
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Price pill pin (colored by saved group when shortlisted/favourited) */}
+                  <button
+                    type="button"
+                    aria-label={`${m.listing.title}, £${m.listing.pricePcm} per month, ${m.bandLabel}${m.savedGroup ? `, saved in ${m.savedGroup.name}` : ''}`}
+                    onMouseEnter={() => setHoveredListingId(m.listing.id)}
+                    onMouseLeave={() => setHoveredListingId((prev) => (prev === m.listing.id ? null : prev))}
+                    onFocus={() => setHoveredListingId(m.listing.id)}
+                    onBlur={() => setHoveredListingId((prev) => (prev === m.listing.id ? null : prev))}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectListing(m);
+                    }}
+                    style={
+                      groupColor && !m.isGone
+                        ? {
+                            backgroundColor: groupColor,
+                            borderColor: active ? '#0f172a' : groupColor,
+                            color: '#ffffff',
+                          }
+                        : undefined
+                    }
+                    className={`group flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-extrabold tabular-nums shadow-md transition-transform focus-visible:outline-2 focus-visible:outline-teal-700 ${
+                      m.isGone
+                        ? 'border-slate-300 bg-slate-100/90 text-slate-400 line-through opacity-75'
+                        : groupColor
+                          ? active
+                            ? 'scale-110 ring-2 ring-white'
+                            : 'hover:scale-105'
+                          : active
+                            ? 'scale-110 border-slate-900 bg-slate-900 text-white'
+                            : 'border-slate-300/90 bg-white text-slate-900 hover:scale-105 hover:border-slate-900'
+                    }`}
+                  >
+                    {groupColor && !m.isGone ? (
+                      <span className="text-[10px] leading-none text-white" aria-hidden="true">
+                        ♥
+                      </span>
+                    ) : (
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: m.isGone ? '#94a3b8' : bandColor.cssBorder }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    £{m.listing.pricePcm.toLocaleString()}
+                    {m.isPriceDrop && !m.isGone && (
+                      <span
+                        className={`text-[10px] font-bold ${groupColor ? 'text-white' : 'text-emerald-600'}`}
+                        aria-label="Price drop"
+                      >
+                        ↓
+                      </span>
+                    )}
+                    {m.isNew && !m.isGone && !groupColor && (
+                      <span className="rounded bg-emerald-500 px-1 text-[8px] font-bold uppercase text-white">
+                        New
+                      </span>
+                    )}
+                  </button>
+                  <span
+                    style={
+                      groupColor && !m.isGone
+                        ? { borderTopColor: groupColor }
+                        : undefined
+                    }
+                    className={`-mt-px h-0 w-0 border-x-[5px] border-t-[5px] border-x-transparent ${
+                      groupColor && !m.isGone
+                        ? ''
+                        : active
+                          ? 'border-t-slate-900'
+                          : 'border-t-white'
+                    }`}
+                    aria-hidden="true"
+                  />
+                </div>
+              </Marker>
+            );
+          })}
       </Map>
 
       {hoverInfo && (

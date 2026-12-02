@@ -105,3 +105,15 @@ input[type="range"].time-slider::-moz-range-thumb {
   background: var(--slider-thumb-color);
   box-shadow: 0 1px 3px rgb(15 23 42 / 0.35);
 }
+
+/* Native modal dialog scroll containment & backdrop (modern-web-guidance: dialog, light-dismiss-a-dialog) */
+dialog.listing-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.listing-dialog::backdrop {
+  background-color: rgb(15 23 42 / 0.48);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
