@@ -115,9 +115,11 @@ function formatSpecValueBadge(value: string) {
 interface ListingModalProps {
   matched: MatchedListing | null;
   destinationName: string;
+  isSignedIn: boolean;
   groups: ListingGroup[];
   onSaveToGroup: (listingId: string, groupId: string, note: string) => void;
   onUnsave: (listingId: string) => void;
+  onRequestAuth: (reason?: string) => void;
   onClose: () => void;
   onInspectNearestStation?: (stationName: string) => void;
 }
@@ -125,9 +127,11 @@ interface ListingModalProps {
 export function ListingModal({
   matched,
   destinationName,
+  isSignedIn,
   groups,
   onSaveToGroup,
   onUnsave,
+  onRequestAuth,
   onClose,
   onInspectNearestStation,
 }: ListingModalProps) {
@@ -350,7 +354,24 @@ export function ListingModal({
           </div>
 
           {/* Save / Shortlist Group Picker */}
-          {groups.length > 0 && (
+          {!isSignedIn ? (
+            <div className="flex items-center justify-between gap-2 border-y border-slate-200/80 bg-white px-5 py-2.5">
+              <span className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+                <Heart className="h-3.5 w-3.5 text-rose-500" aria-hidden="true" />
+                Sign in to save this room to your shortlist groups
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onRequestAuth('Sign in to save listings and organise them into groups.');
+                }}
+                className="rounded-lg bg-teal-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-teal-800"
+              >
+                Sign in
+              </button>
+            </div>
+          ) : groups.length > 0 && (
             <div className="border-y border-slate-200/80 bg-white px-5 py-2.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="mr-1 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">

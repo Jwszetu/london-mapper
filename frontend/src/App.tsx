@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Check,
+  Bookmark,
   ChevronDown,
   ChevronUp,
-  Copy,
+  LogIn,
+  Plus,
   RefreshCw,
-  Star,
   TrainFront,
+  X,
 } from 'lucide-react';
 import {
   LINE_BY_ID as DUMMY_LINE_BY_ID,
@@ -19,26 +20,36 @@ import {
   addShortlist,
   createListingGroup,
   deleteListingGroup,
+  deleteSavedFilter,
+  fetchActiveFilterState,
+  fetchCurrentUser,
   fetchIsochrone,
   fetchListingGroups,
   fetchListings,
   fetchNetwork,
+  fetchSavedFilters,
   fetchShortlist,
   fetchSyncStatus,
   fetchUsage,
+  logoutAccount,
   removeShortlist,
   requestDrilldown,
+  saveActiveFilterState,
   saveListingToGroup,
   startLondonSync,
   startRadiusSync,
   stopSyncJob,
   unsaveListing,
+  upsertSavedFilter,
 } from './services/apiClient';
 import type {
+  AuthUser,
   DrilldownResult,
   GeocodeResult,
   Listing,
   ListingGroup,
+  MapperFilterState,
+  SavedFilterPreset,
   SavedListing,
   ShortlistItem,
   SpareRoomFilters,
@@ -58,6 +69,8 @@ import { SettingsPopover } from './components/SettingsPopover';
 import { CommuteTimeControl } from './components/CommuteTimeControl';
 import { SpareRoomFiltersPanel } from './components/SpareRoomFiltersPanel';
 import { ListingModal } from './components/ListingModal';
+import { AuthModal } from './components/AuthModal';
+import { UserProfileMenu } from './components/UserProfileMenu';
 import type { CommuteDirection, DayType } from './components/CommuteTimeControl';
 import type { IsochroneResponse, NetworkSegment, Station, TransitLine } from './types/transit';
 
@@ -86,13 +99,39 @@ export default function App() {
   const [hiddenBandIndices, setHiddenBandIndices] = useState<Set<number>>(() => new Set());
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [hoveredStationId, setHoveredStationId] = useState<string | null>(null);
-  const [showSearchList, setShowSearchList] = useState<boolean>(true);
-  const [copiedCodes, setCopiedCodes] = useState<boolean>(false);
+  const [mapperExpanded, setMapperExpanded] = useState<boolean>(true);
 
   const [backendIsochrone, setBackendIsochrone] = useState<IsochroneResponse | null>(null);
   const [isConnecting, setIsConnecting] = useState<boolean>(false);
   const [usage, setUsage] = useState<UsagePayload | null>(null);
   const [shortlist, setShortlist] = useState<ShortlistItem[]>([]);
+
+  // Auth, user profile & saved filter presets
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
+  const [authModalReason, setAuthModalReason] = useState<string | null>(null);
+  const [savedFilters, setSavedFilters] = useState<SavedFilterPreset[]>([]);
+  const [activeMapperPresetId, setActiveMapperPresetId] = useState<string | null>(null);
+  const [activeSpareRoomPresetId, setActiveSpareRoomPresetId] = useState<string | null>(null);
+  const [activeCoupledPresetId, setActiveCoupledPresetId] = useState<string | null>(null);
+  const [addingPreset, setAddingPreset] = useState<boolean>(false);
+  const [newPresetName, setNewPresetName] = useState<string>('');
+  const hydratedUserIdRef = useRef<string | null>(null);
+  const stationsRef = useRef<Station[]>(stations);
+  stationsRef.current = stations;
+
+  const mapperPresets = useMemo(
+    () => savedFilters.filter((f) => f.kind === 'mapper'),
+    [savedFilters]
+  );
+  const spareroomPresets = useMemo(
+    () => savedFilters.filter((f) => f.kind === 'spareroom'),
+    [savedFilters]
+  );
+  const coupledPresets = useMemo(
+    () => savedFilters.filter((f) => f.kind === 'coupled' || !f.kind),
+    [savedFilters]
+  );
 
   // Stage 2: Targeted drill-down state
   const [inspectedStationId, setInspectedStationId] = useState<string | null>(null);
@@ -108,6 +147,60 @@ export default function App() {
   const [spareRoomFilters, setSpareRoomFilters] = useState<SpareRoomFilters>({});
   const [selectedListingId, setSelectedListingId] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncJobStatus | null>(null);
+
+  const applyMapperFilter = useCallback(
+    (m: MapperFilterState | undefined, availableStations?: Station[]) => {
+      if (!m) return;
+      if (m.destinationStationId) {
+        const list = availableStations ?? stationsRef.current;
+        if (list.some((s) => s.id === m.destinationStationId)) {
+          setDestinationId(m.destinationStationId);
+        }
+      }
+      if (m.customDestination !== undefined) {
+        setCustomDestination(m.customDestination ?? null);
+      }
+      if (typeof m.maxMinutes === 'number' && m.maxMinutes >= 5 && m.maxMinutes <= 75) {
+        setMaxMinutes(m.maxMinutes);
+      }
+      if (typeof m.maxChanges === 'number' && m.maxChanges >= 0 && m.maxChanges <= 3) {
+        setMaxChanges(m.maxChanges);
+      }
+      if (m.commuteDirection === 'Arriving' || m.commuteDirection === 'Departing') {
+        setCommuteDirection(m.commuteDirection);
+      }
+      if (typeof m.commuteTime === 'string' && m.commuteTime) {
+        setCommuteTime(m.commuteTime);
+      }
+      if (m.dayType === 'weekday' || m.dayType === 'weekend') {
+        setDayType(m.dayType);
+      }
+    },
+    []
+  );
+
+  const hydrateUserSession = useCallback(
+    async (user: AuthUser, availableStations?: Station[], signal?: AbortSignal) => {
+      hydratedUserIdRef.current = null;
+      setCurrentUser(user);
+      const [groupsRes, presets, active] = await Promise.all([
+        fetchListingGroups(signal).catch(() => ({ groups: [], saved: [] })),
+        fetchSavedFilters(signal).catch(() => []),
+        fetchActiveFilterState(signal).catch(() => null),
+      ]);
+      setListingGroups(groupsRes.groups);
+      setSavedListings(groupsRes.saved);
+      setSavedFilters(presets);
+      if (active) {
+        applyMapperFilter(active.mapper, availableStations);
+        if (active.spareroom && Object.keys(active.spareroom).length > 0) {
+          setSpareRoomFilters(active.spareroom);
+        }
+      }
+      hydratedUserIdRef.current = user.id;
+    },
+    [applyMapperFilter]
+  );
 
   const connectToBackend = useCallback((signal?: AbortSignal) => {
     setIsConnecting(true);
@@ -125,13 +218,19 @@ export default function App() {
         fetchUsage(signal).then(setUsage).catch(() => {});
         fetchShortlist(signal).then(setShortlist).catch(() => {});
         fetchListings(false, signal).then(setListings).catch(() => {});
-        fetchListingGroups(signal)
-          .then((res) => {
-            setListingGroups(res.groups);
-            setSavedListings(res.saved);
+        fetchSyncStatus(signal).then(setSyncStatus).catch(() => {});
+        fetchCurrentUser(signal)
+          .then((user) => {
+            if (user) {
+              void hydrateUserSession(user, net.stations, signal);
+            } else {
+              setCurrentUser(null);
+              setListingGroups([]);
+              setSavedListings([]);
+              setSavedFilters([]);
+            }
           })
           .catch(() => {});
-        fetchSyncStatus(signal).then(setSyncStatus).catch(() => {});
       })
       .catch(() => {
         // Go backend not running yet — keep dummy dataset seamlessly
@@ -139,7 +238,7 @@ export default function App() {
       .finally(() => {
         setIsConnecting(false);
       });
-  }, []);
+  }, [hydrateUserSession]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -488,28 +587,167 @@ export default function App() {
     }
   }
 
-  async function handleCopyPostcodes() {
-    const codes = isochrone.searchAreas.outwardCodes.map((c) => c.code).join(', ');
-    if (!codes) return;
+  // Auto-save active London Mapper + SpareRoom filter state for signed-in users
+  useEffect(() => {
+    if (!currentUser || hydratedUserIdRef.current !== currentUser.id) return;
+    const timer = window.setTimeout(() => {
+      const mapper: MapperFilterState = {
+        destinationStationId: destinationId,
+        customDestination,
+        maxMinutes,
+        maxChanges,
+        commuteDirection,
+        commuteTime,
+        dayType,
+      };
+      void saveActiveFilterState({ mapper, spareroom: spareRoomFilters }).catch(() => {});
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [
+    currentUser,
+    destinationId,
+    customDestination,
+    maxMinutes,
+    maxChanges,
+    commuteDirection,
+    commuteTime,
+    dayType,
+    spareRoomFilters,
+  ]);
+
+  function openAuthModal(reason?: string) {
+    setAuthModalReason(reason ?? null);
+    setAuthModalOpen(true);
+  }
+
+  async function handleLogout() {
+    await logoutAccount().catch(() => {});
+    hydratedUserIdRef.current = null;
+    setCurrentUser(null);
+    setListingGroups([]);
+    setSavedListings([]);
+    setSavedFilters([]);
+    setActiveMapperPresetId(null);
+    setActiveSpareRoomPresetId(null);
+    setActiveCoupledPresetId(null);
+    setSpareRoomFilters((prev) => ({
+      ...prev,
+      onlySaved: undefined,
+      selectedGroupId: undefined,
+    }));
+  }
+
+  function currentMapperState(): MapperFilterState {
+    return {
+      destinationStationId: destinationId,
+      customDestination,
+      maxMinutes,
+      maxChanges,
+      commuteDirection,
+      commuteTime,
+      dayType,
+    };
+  }
+
+  async function handleSaveMapperPreset(name: string) {
+    if (!currentUser) {
+      openAuthModal('Sign in to save named London Mapper commute presets.');
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(codes);
-      setCopiedCodes(true);
-      window.setTimeout(() => setCopiedCodes(false), 1800);
+      const updated = await upsertSavedFilter({
+        name,
+        kind: 'mapper',
+        mapper: currentMapperState(),
+      });
+      setSavedFilters(updated);
+      const created = updated.find((p) => p.kind === 'mapper' && p.name === name.trim());
+      if (created) setActiveMapperPresetId(created.id);
     } catch {
-      // Clipboard may be restricted
+      // Ignore
     }
   }
 
-  const areaItems =
-    isochrone.searchAreas.outwardCodes.length > 0
-      ? isochrone.searchAreas.outwardCodes.map((c) => ({
-          label: c.code,
-          minMinutes: c.minMinutes,
-        }))
-      : isochrone.searchAreas.areas.map((a) => ({
-          label: a.name,
-          minMinutes: a.minMinutes,
-        }));
+  async function handleSaveSpareRoomPreset(name: string) {
+    if (!currentUser) {
+      openAuthModal('Sign in to save named SpareRoom filter presets.');
+      return;
+    }
+    try {
+      const updated = await upsertSavedFilter({
+        name,
+        kind: 'spareroom',
+        spareroom: spareRoomFilters,
+      });
+      setSavedFilters(updated);
+      const created = updated.find((p) => p.kind === 'spareroom' && p.name === name.trim());
+      if (created) setActiveSpareRoomPresetId(created.id);
+    } catch {
+      // Ignore
+    }
+  }
+
+  async function handleCreateCoupledPreset(
+    name: string,
+    mapperPreset: SavedFilterPreset,
+    spareroomPreset: SavedFilterPreset
+  ) {
+    if (!currentUser) return;
+    try {
+      const updated = await upsertSavedFilter({
+        name,
+        kind: 'coupled',
+        mapperFilterId: mapperPreset.id,
+        spareroomFilterId: spareroomPreset.id,
+        mapper: mapperPreset.mapper,
+        spareroom: spareroomPreset.spareroom,
+      });
+      setSavedFilters(updated);
+      const created = updated.find((p) => p.kind === 'coupled' && p.name === name.trim());
+      if (created) setActiveCoupledPresetId(created.id);
+    } catch {
+      // Ignore
+    }
+  }
+
+  function handleApplyMapperPreset(preset: SavedFilterPreset) {
+    applyMapperFilter(preset.mapper);
+    setActiveMapperPresetId(preset.id);
+    setActiveCoupledPresetId(null);
+  }
+
+  function handleApplySpareRoomPreset(preset: SavedFilterPreset) {
+    setSpareRoomFilters(preset.spareroom ?? {});
+    setActiveSpareRoomPresetId(preset.id);
+    setActiveCoupledPresetId(null);
+  }
+
+  function handleApplyCoupledPreset(preset: SavedFilterPreset) {
+    const linkedMapper = preset.mapperFilterId
+      ? mapperPresets.find((m) => m.id === preset.mapperFilterId)
+      : undefined;
+    const linkedSR = preset.spareroomFilterId
+      ? spareroomPresets.find((s) => s.id === preset.spareroomFilterId)
+      : undefined;
+
+    applyMapperFilter(linkedMapper?.mapper ?? preset.mapper);
+    setSpareRoomFilters(linkedSR?.spareroom ?? preset.spareroom ?? {});
+    setActiveCoupledPresetId(preset.id);
+    setActiveMapperPresetId(linkedMapper?.id ?? null);
+    setActiveSpareRoomPresetId(linkedSR?.id ?? null);
+  }
+
+  async function handleDeleteFilterPreset(id: string) {
+    try {
+      const updated = await deleteSavedFilter(id);
+      setSavedFilters(updated);
+      if (activeMapperPresetId === id) setActiveMapperPresetId(null);
+      if (activeSpareRoomPresetId === id) setActiveSpareRoomPresetId(null);
+      if (activeCoupledPresetId === id) setActiveCoupledPresetId(null);
+    } catch {
+      // Ignore
+    }
+  }
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-slate-100">
@@ -532,52 +770,47 @@ export default function App() {
         />
       </main>
 
-      {/* Top-Left Control HUD */}
+      {/* Left-Hand Floating HUD Stack: London Mapper + SpareRoom Filters */}
       <aside
-        aria-label="Commute search controls"
-        className="pointer-events-auto absolute left-4 top-4 z-20 flex max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-sm flex-col rounded-2xl border border-slate-200/90 bg-white/92 shadow-xl backdrop-blur-md"
+        aria-label="Search and filter controls"
+        className="pointer-events-none absolute left-4 top-4 z-20 flex max-h-[calc(100vh-2rem)] w-[min(calc(100vw-2rem),22.5rem)] flex-col gap-2.5"
       >
-        <div className="border-b border-slate-200/80 px-4 pb-3 pt-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-teal-700 text-white shadow-xs">
-                <TrainFront className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <div>
-                <h1 className="text-sm font-bold tracking-tight text-slate-900">
-                  London Mapper
-                </h1>
-                <p className="text-[11px] text-slate-500">
-                  {dataSource === 'dummy' ? 'Reverse Tube · Dummy data' : `TfL Network (${dataSource})`}
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-col items-end gap-1">
-              <div className="flex items-center gap-1">
-                <span
-                  title={
-                    dataSource === 'dummy'
-                      ? 'Go backend offline — using built-in dummy dataset'
-                      : `Connected to Go backend (${dataSource})`
-                  }
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-                    dataSource === 'dummy'
-                      ? 'border-amber-200 bg-amber-50 text-amber-800'
-                      : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  }`}
-                >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      dataSource === 'dummy' ? 'bg-amber-500' : 'bg-emerald-500'
-                    }`}
-                    aria-hidden="true"
-                  />
-                  {dataSource === 'dummy'
-                    ? 'Dummy Data'
-                    : dataSource === 'tfl-cached'
-                      ? 'Live TfL (Cached)'
-                      : 'Live TfL'}
+        {/* Card 1: Collapsible London Mapper */}
+        <section
+          aria-label="London Mapper commute controls"
+          className="pointer-events-auto flex shrink-0 flex-col rounded-2xl border border-slate-200/90 bg-white/94 shadow-xl backdrop-blur-md"
+        >
+          <div className={`px-4 py-3 ${mapperExpanded ? 'border-b border-slate-200/80' : ''}`}>
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setMapperExpanded((v) => !v)}
+                aria-expanded={mapperExpanded}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-teal-700"
+              >
+                <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-teal-700 text-white shadow-xs">
+                  <TrainFront className="h-4 w-4" aria-hidden="true" />
                 </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <h1 className="text-sm font-bold tracking-tight text-slate-900">
+                      London Mapper
+                    </h1>
+                    <span className="font-mono text-[10px] font-semibold tabular-nums text-teal-800">
+                      {isochrone.reachableStations.length} stns
+                    </span>
+                  </div>
+                  <p className="truncate text-[11px] text-slate-500">
+                    {mapperExpanded
+                      ? dataSource === 'dummy'
+                        ? 'Reverse Tube · Dummy data'
+                        : `TfL Network (${dataSource})`
+                      : `${customDestination ? customDestination.label : selectedStation.name} · ${maxMinutes}m`}
+                  </p>
+                </div>
+              </button>
+
+              <div className="flex shrink-0 items-center gap-1">
                 {dataSource === 'dummy' && (
                   <button
                     type="button"
@@ -585,10 +818,10 @@ export default function App() {
                     disabled={isConnecting}
                     title="Retry connecting to Go backend"
                     aria-label="Retry connecting to Go backend"
-                    className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800 focus-visible:outline-2 focus-visible:outline-teal-700 disabled:opacity-50"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-700 transition hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-teal-700 disabled:opacity-50"
                   >
                     <RefreshCw
-                      className={`h-3 w-3 ${isConnecting ? 'animate-spin' : ''}`}
+                      className={`h-3.5 w-3.5 ${isConnecting ? 'animate-spin' : ''}`}
                       aria-hidden="true"
                     />
                   </button>
@@ -598,221 +831,223 @@ export default function App() {
                   onToggleGoogleRoutes={handleToggleGoogleRoutes}
                   usage={usage}
                 />
+                <button
+                  type="button"
+                  onClick={() => setMapperExpanded((v) => !v)}
+                  title={mapperExpanded ? 'Collapse London Mapper' : 'Expand London Mapper'}
+                  aria-label={mapperExpanded ? 'Collapse London Mapper' : 'Expand London Mapper'}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800 focus-visible:outline-2 focus-visible:outline-teal-700"
+                >
+                  {mapperExpanded ? (
+                    <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
               </div>
-              <span className="font-mono text-[11px] font-semibold tabular-nums text-teal-800">
-                {isochrone.reachableStations.length} stations
-              </span>
             </div>
+
+            {mapperExpanded && usage && (
+              <div className="mt-2 flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1 text-[10px] text-slate-600">
+                <span>
+                  Street Shapes (Valhalla):{' '}
+                  <strong className={usage.valhallaHealthy ? 'text-emerald-700' : 'text-slate-500'}>
+                    {usage.valhallaHealthy ? 'OSM Streets Active' : 'Grid Fallback'}
+                  </strong>
+                </span>
+                {typeof usage.cachedStreetIsochrones === 'number' && usage.cachedStreetIsochrones > 0 && (
+                  <span className="font-mono tabular-nums text-slate-500">
+                    {usage.cachedStreetIsochrones} cached
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
-          {usage && (
-            <div className="mt-2 flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1 text-[10px] text-slate-600">
-              <span>
-                Street Shapes (Valhalla):{' '}
-                <strong className={usage.valhallaHealthy ? 'text-emerald-700' : 'text-slate-500'}>
-                  {usage.valhallaHealthy ? 'OSM Streets Active' : 'Grid Fallback'}
-                </strong>
-              </span>
-              {typeof usage.cachedStreetIsochrones === 'number' && usage.cachedStreetIsochrones > 0 && (
-                <span className="font-mono tabular-nums text-slate-500">
-                  {usage.cachedStreetIsochrones} cached
-                </span>
-              )}
-            </div>
-          )}
-        </div>
+          {mapperExpanded && (
+            <div className="space-y-3.5 px-4 py-3.5">
+              <StationAutocomplete
+                stations={stations}
+                lineById={lineById}
+                selectedLabel={customDestination ? customDestination.label : selectedStation.name}
+                selectedStationId={customDestination ? '' : selectedStation.id}
+                isBackendLive={dataSource !== 'dummy'}
+                onSelectStation={handleSelectStation}
+                onSelectAddress={handleSelectAddress}
+              />
 
-        <div className="space-y-4 px-4 py-3.5">
-          <StationAutocomplete
-            stations={stations}
-            lineById={lineById}
-            selectedLabel={customDestination ? customDestination.label : selectedStation.name}
-            selectedStationId={customDestination ? '' : selectedStation.id}
-            isBackendLive={dataSource !== 'dummy'}
-            onSelectStation={handleSelectStation}
-            onSelectAddress={handleSelectAddress}
-          />
+              <CommuteTimeControl
+                direction={commuteDirection}
+                time={commuteTime}
+                dayType={dayType}
+                onChangeDirection={(dir) => {
+                  setCommuteDirection(dir);
+                  if (inspectedStationId) {
+                    const nextTime =
+                      dir === 'Departing' && commuteTime === '09:00'
+                        ? '17:30'
+                        : dir === 'Arriving' && commuteTime === '17:30'
+                          ? '09:00'
+                          : commuteTime;
+                    runStationDrilldown(inspectedStationId, undefined, { direction: dir, time: nextTime });
+                  }
+                }}
+                onChangeTime={(t) => {
+                  setCommuteTime(t);
+                  if (inspectedStationId) {
+                    runStationDrilldown(inspectedStationId, undefined, { time: t });
+                  }
+                }}
+                onChangeDayType={(d) => {
+                  setDayType(d);
+                  if (inspectedStationId) {
+                    runStationDrilldown(inspectedStationId, undefined, { day: d });
+                  }
+                }}
+              />
 
-          <CommuteTimeControl
-            direction={commuteDirection}
-            time={commuteTime}
-            dayType={dayType}
-            onChangeDirection={(dir) => {
-              setCommuteDirection(dir);
-              if (inspectedStationId) {
-                const nextTime =
-                  dir === 'Departing' && commuteTime === '09:00'
-                    ? '17:30'
-                    : dir === 'Arriving' && commuteTime === '17:30'
-                      ? '09:00'
-                      : commuteTime;
-                runStationDrilldown(inspectedStationId, undefined, { direction: dir, time: nextTime });
-              }
-            }}
-            onChangeTime={(t) => {
-              setCommuteTime(t);
-              if (inspectedStationId) {
-                runStationDrilldown(inspectedStationId, undefined, { time: t });
-              }
-            }}
-            onChangeDayType={(d) => {
-              setDayType(d);
-              if (inspectedStationId) {
-                runStationDrilldown(inspectedStationId, undefined, { day: d });
-              }
-            }}
-          />
+              <TimeSlider
+                value={maxMinutes}
+                isPlaying={isPlaying}
+                onChange={(m) => {
+                  setIsPlaying(false);
+                  setMaxMinutes(m);
+                }}
+                onTogglePlay={() => setIsPlaying((p) => !p)}
+              />
 
-          <TimeSlider
-            value={maxMinutes}
-            isPlaying={isPlaying}
-            onChange={(m) => {
-              setIsPlaying(false);
-              setMaxMinutes(m);
-            }}
-            onTogglePlay={() => setIsPlaying((p) => !p)}
-          />
+              <ChangesSlider value={maxChanges} onChange={setMaxChanges} />
 
-          <ChangesSlider value={maxChanges} onChange={setMaxChanges} />
-        </div>
-
-        {/* Collapsible "Where to Search" Summary */}
-        <div className="flex min-h-0 flex-1 flex-col border-t border-slate-200/80">
-          <button
-            type="button"
-            aria-expanded={showSearchList}
-            onClick={() => setShowSearchList((v) => !v)}
-            className="flex min-h-10 w-full items-center justify-between px-4 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-600 hover:bg-slate-50/80 focus-visible:outline-2 focus-visible:outline-teal-700"
-          >
-            <span>
-              Where to Search ({areaItems.length} areas{shortlist.length > 0 ? ` · ${shortlist.length} ★` : ''})
-            </span>
-            {showSearchList ? (
-              <ChevronUp className="h-4 w-4 text-slate-400" aria-hidden="true" />
-            ) : (
-              <ChevronDown className="h-4 w-4 text-slate-400" aria-hidden="true" />
-            )}
-          </button>
-
-          {showSearchList && (
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-3.5">
-              {/* Areas / Postcodes */}
-              {areaItems.length > 0 && (
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-[11px] font-medium text-slate-500">
-                      {isochrone.searchAreas.outwardCodes.length > 0
-                        ? 'Outward Postcodes'
-                        : 'Fare Zones'}
+              {/* Saved London Mapper Commute Filters */}
+              {dataSource !== 'dummy' && (
+                <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700">
+                      <Bookmark className="h-3 w-3 text-teal-700" aria-hidden="true" />
+                      Saved Commute Filters
                     </span>
-                    {isochrone.searchAreas.outwardCodes.length > 0 && (
+                    {currentUser ? (
                       <button
                         type="button"
-                        onClick={handleCopyPostcodes}
-                        className="inline-flex min-h-6 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-teal-700 hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-teal-700"
+                        onClick={() => setAddingPreset((v) => !v)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
                       >
-                        {copiedCodes ? (
-                          <>
-                            <Check className="h-3 w-3" aria-hidden="true" />
-                            Copied
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3 w-3" aria-hidden="true" />
-                            Copy all
-                          </>
-                        )}
+                        <Plus className="h-3 w-3" aria-hidden="true" />
+                        Save current
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openAuthModal('Sign in to save named London Mapper commute filters.')
+                        }
+                        className="text-[10px] font-semibold text-teal-700 hover:underline"
+                      >
+                        Sign in to save
                       </button>
                     )}
                   </div>
-                  <div className="flex flex-wrap gap-1">
-                    {areaItems.slice(0, 14).map((item) => (
-                      <span
-                        key={item.label}
-                        title={`Fastest: ${Math.round(item.minMinutes)} min`}
-                        className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700"
+
+                  {currentUser && mapperPresets.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {mapperPresets.map((preset) => {
+                        const isActive = activeMapperPresetId === preset.id;
+                        return (
+                          <div key={preset.id} className="inline-flex items-center">
+                            <button
+                              type="button"
+                              onClick={() => handleApplyMapperPreset(preset)}
+                              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition ${
+                                isActive
+                                  ? 'border-teal-700 bg-teal-700 text-white'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              {preset.name}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteFilterPreset(preset.id)}
+                              aria-label={`Delete saved commute filter ${preset.name}`}
+                              className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                            >
+                              <X className="h-2.5 w-2.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {currentUser && mapperPresets.length === 0 && !addingPreset && (
+                    <p className="mt-1 text-[10px] text-slate-400">
+                      Save your destination &amp; travel time presets here, then couple with SpareRoom filters in your profile.
+                    </p>
+                  )}
+
+                  {addingPreset && currentUser && (
+                    <form
+                      className="mt-2 flex items-center gap-1.5 border-t border-slate-200/70 pt-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const trimmed = newPresetName.trim();
+                        if (!trimmed) return;
+                        void handleSaveMapperPreset(trimmed);
+                        setNewPresetName('');
+                        setAddingPreset(false);
+                      }}
+                    >
+                      <input
+                        type="text"
+                        value={newPresetName}
+                        onChange={(e) => setNewPresetName(e.target.value)}
+                        placeholder="Preset name (e.g. King's Cross 30m)"
+                        className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-900 focus:border-teal-600 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-teal-800"
                       >
-                        {item.label}
-                      </span>
-                    ))}
-                    {areaItems.length > 14 && (
-                      <span className="px-1 py-0.5 text-[11px] text-slate-400">
-                        +{areaItems.length - 14} more
-                      </span>
-                    )}
-                  </div>
+                        Save
+                      </button>
+                    </form>
+                  )}
                 </div>
               )}
-
-              {/* Reachable Stations List */}
-              <div>
-                <span className="mb-1.5 block text-[11px] font-medium text-slate-500">
-                  Stations within {maxMinutes}m (click for route details)
-                </span>
-                <ul className="space-y-1">
-                  {isochrone.reachableStations
-                    .filter((r) => r.station.id !== selectedStation.id)
-                    .slice(0, 20)
-                    .map((r) => {
-                      const starred = shortlistedIds.has(r.station.id);
-                      const isInspected = inspectedStationId === r.station.id;
-                      return (
-                        <li key={r.station.id} className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onMouseEnter={() => setHoveredStationId(r.station.id)}
-                            onMouseLeave={() => setHoveredStationId(null)}
-                            onClick={() => runStationDrilldown(r.station.id)}
-                            className={`flex min-h-8 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-xs transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
-                              isInspected
-                                ? 'bg-teal-50 ring-1 ring-teal-300'
-                                : 'hover:bg-teal-50/70'
-                            }`}
-                          >
-                            <div className="flex min-w-0 items-center gap-1.5">
-                              <span className="flex shrink-0 items-center gap-0.5">
-                                {r.station.lines.slice(0, 3).map((lineId) => {
-                                  const line = lineById.get(lineId);
-                                  if (!line) return null;
-                                  return (
-                                    <span
-                                      key={lineId}
-                                      className="h-2 w-2 rounded-full"
-                                      style={{ backgroundColor: line.color }}
-                                    />
-                                  );
-                                })}
-                              </span>
-                              <span className="truncate font-medium text-slate-800">
-                                {r.station.name}
-                              </span>
-                            </div>
-                            <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-teal-800">
-                              {Math.round(r.totalMinutes)}m
-                            </span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleToggleShortlist(r.station)}
-                            title={starred ? 'Remove from shortlist' : 'Save to shortlist'}
-                            aria-label={starred ? `Remove ${r.station.name} from shortlist` : `Save ${r.station.name} to shortlist`}
-                            className={`inline-flex min-h-7 min-w-7 shrink-0 items-center justify-center rounded-md border transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
-                              starred
-                                ? 'border-amber-300 bg-amber-50 text-amber-600'
-                                : 'border-slate-200 bg-white text-slate-400 hover:text-slate-700'
-                            }`}
-                          >
-                            <Star className={`h-3 w-3 ${starred ? 'fill-amber-400' : ''}`} aria-hidden="true" />
-                          </button>
-                        </li>
-                      );
-                    })}
-                </ul>
-              </div>
             </div>
           )}
-        </div>
+        </section>
+
+        {/* Card 2: Separate Floating Collapsible SpareRoom Filters */}
+        <SpareRoomFiltersPanel
+          currentUser={currentUser}
+          filters={spareRoomFilters}
+          showListings={showListings}
+          inRadiusCount={matchedListings.length}
+          totalCount={listings.length}
+          isBackendLive={dataSource !== 'dummy'}
+          syncStatus={syncStatus}
+          groups={listingGroups}
+          savedListings={savedListings}
+          savedSpareRoomFilters={spareroomPresets}
+          activeSpareRoomPresetId={activeSpareRoomPresetId}
+          onChangeFilters={setSpareRoomFilters}
+          onResetFilters={() => {
+            setSpareRoomFilters({});
+            setActiveSpareRoomPresetId(null);
+            setActiveCoupledPresetId(null);
+          }}
+          onToggleShow={setShowListings}
+          onStartRadiusSync={handleStartRadiusSync}
+          onStartLondonSync={handleStartLondonSync}
+          onStopSync={handleStopSync}
+          onCreateGroup={handleCreateListingGroup}
+          onDeleteGroup={handleDeleteListingGroup}
+          onSaveSpareRoomPreset={handleSaveSpareRoomPreset}
+          onApplySpareRoomPreset={handleApplySpareRoomPreset}
+          onDeleteSpareRoomPreset={handleDeleteFilterPreset}
+          onRequestAuth={openAuthModal}
+        />
       </aside>
 
       {/* Map Travel Time Key */}
@@ -823,8 +1058,52 @@ export default function App() {
         onShowAllBands={() => setHiddenBandIndices(new Set())}
       />
 
-      {/* Right-Hand Panel: Route Details Drawer (when inspecting a station) OR SpareRoom Filters */}
-      {inspectedStation ? (
+      {/* Top-Right Expandable User Profile / Sign-in Pill (yields to Route Details Drawer) */}
+      {!inspectedStation && dataSource !== 'dummy' && (
+        currentUser ? (
+          <UserProfileMenu
+            user={currentUser}
+            mapperPresets={mapperPresets}
+            spareroomPresets={spareroomPresets}
+            coupledPresets={coupledPresets}
+            activeMapperPresetId={activeMapperPresetId}
+            activeSpareRoomPresetId={activeSpareRoomPresetId}
+            activeCoupledPresetId={activeCoupledPresetId}
+            groups={listingGroups}
+            savedListings={savedListings}
+            selectedGroupId={spareRoomFilters.selectedGroupId}
+            onApplyMapperPreset={handleApplyMapperPreset}
+            onApplySpareRoomPreset={handleApplySpareRoomPreset}
+            onApplyCoupledPreset={handleApplyCoupledPreset}
+            onCreateCoupledPreset={handleCreateCoupledPreset}
+            onDeletePreset={handleDeleteFilterPreset}
+            onSelectGroup={(groupId) =>
+              setSpareRoomFilters((prev) => ({
+                ...prev,
+                selectedGroupId: groupId,
+                onlySaved: groupId ? true : false,
+              }))
+            }
+            onCreateGroup={handleCreateListingGroup}
+            onDeleteGroup={handleDeleteListingGroup}
+            onLogout={handleLogout}
+          />
+        ) : (
+          <div className="pointer-events-auto absolute right-4 top-4 z-20">
+            <button
+              type="button"
+              onClick={() => openAuthModal()}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-white/95 px-3.5 py-2 text-xs font-bold text-slate-800 shadow-lg backdrop-blur-md transition hover:bg-white focus-visible:outline-2 focus-visible:outline-teal-700"
+            >
+              <LogIn className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
+              Sign in
+            </button>
+          </div>
+        )
+      )}
+
+      {/* Right-Hand Panel: Route Details Drawer (when inspecting a station) */}
+      {inspectedStation && (
         <DrilldownDrawer
           station={inspectedStation}
           destination={isochrone.destination}
@@ -840,36 +1119,29 @@ export default function App() {
           onToggleShortlist={() => handleToggleShortlist(inspectedStation)}
           onClose={() => setInspectedStationId(null)}
         />
-      ) : (
-        <SpareRoomFiltersPanel
-          filters={spareRoomFilters}
-          showListings={showListings}
-          inRadiusCount={matchedListings.length}
-          totalCount={listings.length}
-          isBackendLive={dataSource !== 'dummy'}
-          syncStatus={syncStatus}
-          groups={listingGroups}
-          savedListings={savedListings}
-          onChangeFilters={setSpareRoomFilters}
-          onResetFilters={() => setSpareRoomFilters({})}
-          onToggleShow={setShowListings}
-          onStartRadiusSync={handleStartRadiusSync}
-          onStartLondonSync={handleStartLondonSync}
-          onStopSync={handleStopSync}
-          onCreateGroup={handleCreateListingGroup}
-          onDeleteGroup={handleDeleteListingGroup}
-        />
       )}
 
       {/* Stage 3: Rental Listing Detail Modal */}
       <ListingModal
         matched={selectedListing}
         destinationName={isochrone.destination.name}
+        isSignedIn={Boolean(currentUser)}
         groups={listingGroups}
         onSaveToGroup={handleSaveListingToGroup}
         onUnsave={handleUnsaveListing}
+        onRequestAuth={openAuthModal}
         onClose={() => setSelectedListingId(null)}
         onInspectNearestStation={handleInspectNearestStationByName}
+      />
+
+      {/* User Account Sign-In / Register Modal */}
+      <AuthModal
+        open={authModalOpen}
+        reason={authModalReason}
+        onSuccess={(user) => {
+          void hydrateUserSession(user);
+        }}
+        onClose={() => setAuthModalOpen(false)}
       />
 
       {/* Polite live region for screen reader updates */}

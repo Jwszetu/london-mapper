@@ -223,6 +223,44 @@ export interface SavedListing {
 export interface ListingGroupsPayload {
   groups: ListingGroup[];
   saved: SavedListing[];
+  requiresAuth?: boolean;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  displayName: string;
+  createdAt: string;
+}
+
+export interface MapperFilterState {
+  destinationStationId?: string;
+  customDestination?: GeocodeResult | null;
+  maxMinutes?: number;
+  maxChanges?: number;
+  commuteDirection?: 'Arriving' | 'Departing';
+  commuteTime?: string;
+  dayType?: 'weekday' | 'weekend';
+}
+
+export type SavedFilterKind = 'mapper' | 'spareroom' | 'coupled';
+
+export interface SavedFilterPreset {
+  id: string;
+  userId: string;
+  name: string;
+  kind: SavedFilterKind;
+  mapperFilterId?: string;
+  spareroomFilterId?: string;
+  mapper: MapperFilterState;
+  spareroom: SpareRoomFilters;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ActiveFilterState {
+  mapper: MapperFilterState;
+  spareroom: SpareRoomFilters;
 }
 
 export interface SpareRoomFilters {
@@ -421,6 +459,105 @@ export async function seedSampleListings(replace = true): Promise<Listing[]> {
   if (!res.ok) throw new Error(`POST /api/listings/seed failed: ${res.status}`);
   const data = await res.json();
   return data.listings ?? [];
+}
+
+// Auth & User Profile API
+
+export async function fetchCurrentUser(signal?: AbortSignal): Promise<AuthUser | null> {
+  const res = await fetch('/api/auth/me', { signal });
+  if (!res.ok) return null;
+  const data = await res.json();
+  return data.user ?? null;
+}
+
+export async function registerAccount(params: {
+  email: string;
+  password: string;
+  displayName?: string;
+}): Promise<AuthUser> {
+  const res = await fetch('/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Registration failed (${res.status})`);
+  }
+  return data.user;
+}
+
+export async function loginAccount(params: {
+  email: string;
+  password: string;
+}): Promise<AuthUser> {
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Sign in failed (${res.status})`);
+  }
+  return data.user;
+}
+
+export async function logoutAccount(): Promise<void> {
+  await fetch('/api/auth/logout', { method: 'POST' });
+}
+
+export async function fetchActiveFilterState(signal?: AbortSignal): Promise<ActiveFilterState | null> {
+  const res = await fetch('/api/user/filters/active', { signal });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+export async function saveActiveFilterState(state: ActiveFilterState): Promise<void> {
+  await fetch('/api/user/filters/active', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(state),
+  });
+}
+
+export async function fetchSavedFilters(signal?: AbortSignal): Promise<SavedFilterPreset[]> {
+  const res = await fetch('/api/user/filters', { signal });
+  if (!res.ok) return [];
+  const data = await res.json();
+  return data.filters ?? [];
+}
+
+export async function upsertSavedFilter(params: {
+  id?: string;
+  name: string;
+  kind: SavedFilterKind;
+  mapperFilterId?: string;
+  spareroomFilterId?: string;
+  mapper?: MapperFilterState;
+  spareroom?: SpareRoomFilters;
+}): Promise<SavedFilterPreset[]> {
+  const res = await fetch('/api/user/filters', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Save filter failed (${res.status})`);
+  }
+  return data.filters ?? [];
+}
+
+export async function deleteSavedFilter(id: string): Promise<SavedFilterPreset[]> {
+  const res = await fetch(`/api/user/filters/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Delete filter failed (${res.status})`);
+  }
+  return data.filters ?? [];
 }
 
 export async function requestDrilldown(params: {
