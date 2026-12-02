@@ -101,6 +101,10 @@ func Open(dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
 	db.SetMaxOpenConns(1)
+	if dbPath != ":memory:" {
+		_, _ = db.Exec(`PRAGMA journal_mode=WAL;`)
+		_, _ = db.Exec(`PRAGMA busy_timeout=5000;`)
+	}
 
 	s := &Store{db: db}
 	if err := s.migrate(); err != nil {
@@ -215,6 +219,23 @@ CREATE TABLE IF NOT EXISTS user_saved_listings (
 	note TEXT NOT NULL DEFAULT '',
 	created_at TEXT NOT NULL,
 	PRIMARY KEY (user_id, listing_id)
+);
+
+CREATE TABLE IF NOT EXISTS invite_codes (
+	code TEXT PRIMARY KEY,
+	label TEXT NOT NULL DEFAULT '',
+	created_by TEXT NOT NULL,
+	max_uses INTEGER NOT NULL DEFAULT 1,
+	uses_count INTEGER NOT NULL DEFAULT 0,
+	expires_at TEXT NOT NULL DEFAULT '',
+	revoked INTEGER NOT NULL DEFAULT 0,
+	created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+	key TEXT PRIMARY KEY,
+	value TEXT NOT NULL,
+	updated_at TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);

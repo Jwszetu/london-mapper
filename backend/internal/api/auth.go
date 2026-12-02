@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -14,6 +15,24 @@ const (
 	sessionCookieName = "lm_session"
 	sessionTTL        = 30 * 24 * time.Hour
 )
+
+type apiUser struct {
+	ID          string `json:"id"`
+	Email       string `json:"email"`
+	DisplayName string `json:"displayName"`
+	CreatedAt   string `json:"createdAt"`
+	IsAdmin     bool   `json:"isAdmin"`
+}
+
+func (s *Server) toAPIUser(u store.User) apiUser {
+	return apiUser{
+		ID:          u.ID,
+		Email:       u.Email,
+		DisplayName: u.DisplayName,
+		CreatedAt:   u.CreatedAt,
+		IsAdmin:     s.cfg.IsAdmin(u.Email),
+	}
+}
 
 func (s *Server) currentUser(r *http.Request) (store.User, bool) {
 	cookie, err := r.Cookie(sessionCookieName)
@@ -31,6 +50,18 @@ func (s *Server) requireUser(w http.ResponseWriter, r *http.Request) (store.User
 	u, ok := s.currentUser(r)
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "sign in required")
+		return store.User{}, false
+	}
+	return u, true
+}
+
+func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request) (store.User, bool) {
+	u, ok := s.requireUser(w, r)
+	if !ok {
+		return store.User{}, false
+	}
+	if !s.cfg.IsAdmin(u.Email) {
+		writeError(w, http.StatusForbidden, "admin access required")
 		return store.User{}, false
 	}
 	return u, true
@@ -66,10 +97,25 @@ func (s *Server) handleAuthRegister(w http.ResponseWriter, r *http.Request) {
 		Email       string `json:"email"`
 		Password    string `json:"password"`
 		DisplayName string `json:"displayName"`
+		InviteCode  string `json:"inviteCode"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
+	}
+
+	usedDBInvite := false
+	providedCode := strings.TrimSpace(body.InviteCode)
+	if s.isInviteRequired() {
+		matchesStatic := s.cfg.InviteCode != "" &&
+			subtle.ConstantTimeCompare([]byte(providedCode), []byte(s.cfg.InviteCode)) == 1
+		if !matchesStatic {
+			if err := s.store.ValidateInviteCode(providedCode); err != nil {
+				writeError(w, http.StatusForbidden, "invalid, expired, or exhausted invite code")
+				return
+			}
+			usedDBInvite = true
+		}
 	}
 
 	user, err := s.store.CreateUser(body.Email, body.Password, body.DisplayName)
@@ -82,13 +128,17 @@ func (s *Server) handleAuthRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if usedDBInvite {
+		_ = s.store.ConsumeInviteCode(providedCode)
+	}
+
 	token, expires, err := s.store.CreateSession(user.ID, sessionTTL)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create session")
 		return
 	}
 	setSessionCookie(w, r, token, expires)
-	writeJSON(w, http.StatusCreated, map[string]any{"user": user})
+	writeJSON(w, http.StatusCreated, map[string]any{"user": s.toAPIUser(user)})
 }
 
 func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
@@ -117,7 +167,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setSessionCookie(w, r, token, expires)
-	writeJSON(w, http.StatusOK, map[string]any{"user": user})
+	writeJSON(w, http.StatusOK, map[string]any{"user": s.toAPIUser(user)})
 }
 
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
@@ -131,10 +181,16 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.currentUser(r)
 	if !ok {
-		writeJSON(w, http.StatusOK, map[string]any{"user": nil})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"user":           nil,
+			"inviteRequired": s.isInviteRequired(),
+		})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": u})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"user":           s.toAPIUser(u),
+		"inviteRequired": s.isInviteRequired(),
+	})
 }
 
 func (s *Server) handleGetActiveFilter(w http.ResponseWriter, r *http.Request) {

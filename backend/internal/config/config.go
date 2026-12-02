@@ -17,6 +17,21 @@ type Config struct {
 	GoogleMonthlyQuotaLimit int
 	SQLitePath              string
 	ValhallaURL             string
+	AdminEmails             []string
+	InviteCode              string
+}
+
+func (c Config) IsAdmin(email string) bool {
+	norm := strings.ToLower(strings.TrimSpace(email))
+	if norm == "" {
+		return false
+	}
+	for _, a := range c.AdminEmails {
+		if a == norm {
+			return true
+		}
+	}
+	return false
 }
 
 func Load() Config {
@@ -52,6 +67,13 @@ func Load() Config {
 		}
 	}
 
+	var adminEmails []string
+	for _, rawEmail := range strings.Split(os.Getenv("ADMIN_EMAIL"), ",") {
+		if e := strings.ToLower(strings.TrimSpace(rawEmail)); e != "" {
+			adminEmails = append(adminEmails, e)
+		}
+	}
+
 	return Config{
 		Port:                    port,
 		TflAppKey:               appKey,
@@ -61,6 +83,8 @@ func Load() Config {
 		GoogleMonthlyQuotaLimit: quotaLimit,
 		SQLitePath:              sqlitePath,
 		ValhallaURL:             strings.TrimRight(getEnv("VALHALLA_URL", "http://localhost:8002"), "/"),
+		AdminEmails:             adminEmails,
+		InviteCode:              strings.TrimSpace(os.Getenv("INVITE_CODE")),
 	}
 }
 
