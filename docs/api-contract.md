@@ -48,8 +48,9 @@ export interface NetworkSegment {
 ```ts
 export interface IsochroneRequest {
   destinationStationId: string;
-  maxMinutes: number;       // e.g. 30 (range 5..90)
+  maxMinutes: number;       // e.g. 30 (range 5..75)
   maxChanges?: number;      // e.g. 0 = direct only, 1, 2; undefined = unlimited
+  walkToStationMinutes?: number; // default 5 min walk from home to origin station
   walkSpeedKmh?: number;    // default ~4.8 km/h
   maxWalkMinutes?: number;  // max last-mile walk from origin to station
   interchangePenaltyMinutes?: number; // default ~4 min per line change

@@ -53,3 +53,17 @@ Map applications are **90% full-bleed viewport** with **floating HUD panels** (t
   - **Perceptual Isochrone Palette:** A clear, readable color gradient for time bands (e.g., emerald/teal for `0–20m`, amber for `20–40m`, coral/violet for `40–60m`) at subtle opacity (`0.20–0.35`).
   - **Authentic Transit Accents:** Reserve official TfL line colors solely for line pills/routes (Victoria light blue, Elizabeth purple, Jubilee grey, etc.) so users recognize lines instantly.
   - **Tabular Typography:** Use `tabular-nums` for travel times (`24 min`), fares (`£3.10`), and postcode coverage stats so numbers don't jitter when scrubbing the time slider.
+
+---
+
+## 4. Two-Stage Progressive Resolution (TfL Broad Search -> Google Targeted Drill-Down)
+
+To stay well under Google Maps Platform's **10,000 free requests/month** cap while still getting accurate door-to-door estimates where it matters:
+
+1. **Stage 1 — Broad Reverse Search (0 Google API calls):**
+   - Uses our local Go **TfL reverse-routing engine** (`5–75 min` time slider, max changes, `+5m` walk buffer) to narrow all of London down to a handful of candidate stations/neighbourhoods for free.
+2. **Stage 2 — Targeted High-Resolution Drill-Down (User-Triggered):**
+   - The user selects/shortlists specific candidate stations (or enters an exact office address) to **increase resolution**—triggering Google **Places API (New)** / **Routes API** *only* for those shortlisted spots instead of fanning out across every node in the isochrone.
+3. **SQLite Usage Ledger & Budget Guard (`backend/`):**
+   - A local SQLite database tracks every outbound Google API request by `YYYY-MM` and SKU, enforcing a configurable monthly hard cap (e.g. `9,000 / 10,000`) and storing user shortlists + `place_id` / 30-day TTL coordinates in line with Google Maps Platform Service Specific Terms.
+
