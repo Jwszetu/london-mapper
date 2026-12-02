@@ -67,6 +67,15 @@ func NewServer(
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
+	mux.HandleFunc("POST /api/auth/register", s.handleAuthRegister)
+	mux.HandleFunc("POST /api/auth/login", s.handleAuthLogin)
+	mux.HandleFunc("POST /api/auth/logout", s.handleAuthLogout)
+	mux.HandleFunc("GET /api/auth/me", s.handleAuthMe)
+	mux.HandleFunc("GET /api/user/filters/active", s.handleGetActiveFilter)
+	mux.HandleFunc("PUT /api/user/filters/active", s.handleSaveActiveFilter)
+	mux.HandleFunc("GET /api/user/filters", s.handleListSavedFilters)
+	mux.HandleFunc("POST /api/user/filters", s.handleUpsertSavedFilter)
+	mux.HandleFunc("DELETE /api/user/filters/{id}", s.handleDeleteSavedFilter)
 	mux.HandleFunc("GET /api/network", s.handleNetwork)
 	mux.HandleFunc("GET /api/stations/search", s.handleSearchStations)
 	mux.HandleFunc("GET /api/geocode", s.handleGeocode)
@@ -590,23 +599,37 @@ func (s *Server) handleListingDetails(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListListingGroups(w http.ResponseWriter, r *http.Request) {
-	groups, err := s.store.ListListingGroups()
+	u, ok := s.currentUser(r)
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"groups":       []store.ListingGroup{},
+			"saved":        []store.SavedListing{},
+			"requiresAuth": true,
+		})
+		return
+	}
+	groups, err := s.store.ListUserListingGroups(u.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	saved, err := s.store.ListSavedListings()
+	saved, err := s.store.ListUserSavedListings(u.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"groups": groups,
-		"saved":  saved,
+		"groups":       groups,
+		"saved":        saved,
+		"requiresAuth": false,
 	})
 }
 
 func (s *Server) handleUpsertListingGroup(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
 	var body struct {
 		ID    string `json:"id"`
 		Name  string `json:"name"`
@@ -616,44 +639,24 @@ func (s *Server) handleUpsertListingGroup(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	name := strings.TrimSpace(body.Name)
-	if name == "" {
-		writeError(w, http.StatusBadRequest, "group name is required")
-		return
-	}
-	color := strings.TrimSpace(body.Color)
-	if color == "" {
-		color = "#0f766e"
-	}
-	id := strings.TrimSpace(body.ID)
-	if id == "" {
-		slug := strings.ToLower(name)
-		slug = strings.Map(func(r rune) rune {
-			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-				return r
-			}
-			return '-'
-		}, slug)
-		slug = strings.Trim(slug, "-")
-		if slug == "" {
-			slug = fmt.Sprintf("group-%d", time.Now().Unix())
-		}
-		id = slug
-	}
-	if err := s.store.UpsertListingGroup(id, name, color); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+	if _, err := s.store.UpsertUserListingGroup(u.ID, body.ID, body.Name, body.Color); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	s.handleListListingGroups(w, r)
 }
 
 func (s *Server) handleDeleteListingGroup(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
 	id := strings.TrimSpace(r.PathValue("id"))
 	if id == "" {
 		writeError(w, http.StatusBadRequest, "missing group id")
 		return
 	}
-	if err := s.store.DeleteListingGroup(id); err != nil {
+	if err := s.store.DeleteUserListingGroup(u.ID, id); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -661,6 +664,10 @@ func (s *Server) handleDeleteListingGroup(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleSaveListing(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
 	listingID := strings.TrimSpace(r.PathValue("id"))
 	if listingID == "" {
 		writeError(w, http.StatusBadRequest, "missing listing id")
@@ -676,9 +683,14 @@ func (s *Server) handleSaveListing(w http.ResponseWriter, r *http.Request) {
 	}
 	groupID := strings.TrimSpace(body.GroupID)
 	if groupID == "" {
-		groupID = "favourites"
+		writeError(w, http.StatusBadRequest, "groupId is required")
+		return
 	}
-	if err := s.store.SaveListingToGroup(listingID, groupID, strings.TrimSpace(body.Note)); err != nil {
+	if err := s.store.SaveUserListingToGroup(u.ID, listingID, groupID, strings.TrimSpace(body.Note)); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "group not found")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -686,12 +698,16 @@ func (s *Server) handleSaveListing(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUnsaveListing(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
 	listingID := strings.TrimSpace(r.PathValue("id"))
 	if listingID == "" {
 		writeError(w, http.StatusBadRequest, "missing listing id")
 		return
 	}
-	if err := s.store.UnsaveListing(listingID); err != nil {
+	if err := s.store.UnsaveUserListing(u.ID, listingID); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -846,8 +862,14 @@ func (s *Server) handleClearListings(w http.ResponseWriter, r *http.Request) {
 
 func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+		if origin := r.Header.Get("Origin"); origin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			w.Header().Set("Vary", "Origin")
+		} else {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+		}
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
