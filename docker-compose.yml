@@ -1,0 +1,49 @@
+services:
+  valhalla:
+    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+    container_name: london-mapper-valhalla
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./valhalla/custom_files:/custom_files
+    environment:
+      # Auto-downloads Greater London (~125 MB) on first startup and compiles tiles (~150 MB)
+      - tile_urls=https://download.geofabrik.de/europe/great-britain/england/greater-london-latest.osm.pbf
+      - use_tiles_ignore_pbf=True
+      - force_rebuild=False
+      - build_elevation=False
+      - build_admins=True
+      - build_time_zones=False
+      - serve_tiles=True
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: london-mapper-backend
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    environment:
+      - PORT=8080
+      - VALHALLA_URL=http://valhalla:8002
+      - CACHE_DIR=/app/data/cache
+      - SQLITE_PATH=/app/data/london_mapper.db
+    volumes:
+      - ./backend/data:/app/data
+    depends_on:
+      - valhalla
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: london-mapper-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
