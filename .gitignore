@@ -1,0 +1,15 @@
+# Environment & secrets
+.env
+.env.local
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Go / Backend
+backend/bin/
+backend/data/cache/
+backend/data/*.db
+backend/data/*.db-*
+valhalla/custom_files/
+*.log
