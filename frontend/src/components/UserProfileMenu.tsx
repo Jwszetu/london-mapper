@@ -8,6 +8,7 @@ import {
   Link2,
   LogOut,
   Plus,
+  Shield,
   TrainFront,
   X,
 } from 'lucide-react';
@@ -37,6 +38,7 @@ interface UserProfileMenuProps {
   onSelectGroup: (groupId: string | undefined) => void;
   onCreateGroup: (name: string, color: string) => void;
   onDeleteGroup: (id: string) => void;
+  onOpenAdmin?: () => void;
   onLogout: () => void;
 }
 
@@ -61,6 +63,7 @@ export function UserProfileMenu({
   onSelectGroup,
   onCreateGroup,
   onDeleteGroup,
+  onOpenAdmin,
   onLogout,
 }: UserProfileMenuProps) {
   const [open, setOpen] = useState(false);
@@ -113,20 +116,42 @@ export function UserProfileMenu({
           {/* User Header */}
           <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 px-4 py-3">
             <div className="min-w-0">
-              <p className="truncate text-xs font-bold text-slate-900">{user.displayName}</p>
+              <div className="flex items-center gap-1.5">
+                <p className="truncate text-xs font-bold text-slate-900">{user.displayName}</p>
+                {user.isAdmin && (
+                  <span className="rounded-full bg-teal-100 px-1.5 py-0.25 text-[9px] font-bold uppercase tracking-wide text-teal-800">
+                    Admin
+                  </span>
+                )}
+              </div>
               <p className="truncate text-[11px] text-slate-500">{user.email}</p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                onLogout();
-              }}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
-            >
-              <LogOut className="h-3 w-3" aria-hidden="true" />
-              Sign out
-            </button>
+            <div className="flex shrink-0 items-center gap-1">
+              {user.isAdmin && onOpenAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenAdmin();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-teal-800"
+                >
+                  <Shield className="h-3 w-3" aria-hidden="true" />
+                  Admin
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onLogout();
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+              >
+                <LogOut className="h-3 w-3" aria-hidden="true" />
+                Sign out
+              </button>
+            </div>
           </div>
 
           <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 py-3 text-xs">

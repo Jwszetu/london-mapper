@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, LogIn, UserPlus, X } from 'lucide-react';
 import { loginAccount, registerAccount } from '../services/apiClient';
 import type { AuthUser } from '../services/apiClient';
+import { LogoMark } from './LogoMark';
 
 interface AuthModalProps {
   open: boolean;
   initialMode?: 'login' | 'register';
+  initialInviteCode?: string;
   reason?: string | null;
+  inviteRequired?: boolean;
   onSuccess: (user: AuthUser) => void;
   onClose: () => void;
 }
@@ -14,7 +17,9 @@ interface AuthModalProps {
 export function AuthModal({
   open,
   initialMode = 'login',
+  initialInviteCode = '',
   reason,
+  inviteRequired = false,
   onSuccess,
   onClose,
 }: AuthModalProps) {
@@ -25,14 +30,18 @@ export function AuthModal({
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [inviteCode, setInviteCode] = useState(initialInviteCode);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setMode(initialMode);
+    setMode(initialInviteCode ? 'register' : initialMode);
+    if (initialInviteCode) {
+      setInviteCode(initialInviteCode);
+    }
     setError(null);
-  }, [initialMode, open]);
+  }, [initialMode, initialInviteCode, open]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -63,9 +72,15 @@ export function AuthModal({
     try {
       const user =
         mode === 'register'
-          ? await registerAccount({ email, password, displayName })
+          ? await registerAccount({
+              email,
+              password,
+              displayName,
+              inviteCode: inviteRequired ? inviteCode : undefined,
+            })
           : await loginAccount({ email, password });
       setPassword('');
+      setInviteCode('');
       onSuccess(user);
       onClose();
     } catch (err) {
@@ -93,13 +108,16 @@ export function AuthModal({
       className="m-auto w-[min(92vw,400px)] rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl"
     >
       <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-        <div>
-          <h2 id="auth-modal-title" className="text-base font-bold text-slate-900">
-            {mode === 'login' ? 'Sign in to London Mapper' : 'Create your account'}
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            {reason || 'Save commute & rental filters and manage your own shortlist groups.'}
-          </p>
+        <div className="flex items-center gap-2.5">
+          <LogoMark className="h-8 w-8 shrink-0 shadow-xs" />
+          <div>
+            <h2 id="auth-modal-title" className="text-base font-bold text-slate-900">
+              {mode === 'login' ? 'Sign in to London Mapper' : 'Create your account'}
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {reason || 'Save commute & rental filters and manage your own shortlist groups.'}
+            </p>
+          </div>
         </div>
         <button
           type="button"
@@ -223,6 +241,27 @@ export function AuthModal({
             </button>
           </div>
         </div>
+
+        {mode === 'register' && inviteRequired && (
+          <div>
+            <label htmlFor="auth-invite-code" className="mb-1 block text-xs font-semibold text-slate-700">
+              Beta invite code
+            </label>
+            <input
+              id="auth-invite-code"
+              name="invite-code"
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              enterKeyHint="done"
+              required
+              value={inviteCode}
+              onChange={(e) => setInviteCode(e.target.value)}
+              placeholder="Enter invite code"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+        )}
 
         {error && (
           <div

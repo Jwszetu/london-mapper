@@ -231,6 +231,41 @@ export interface AuthUser {
   email: string;
   displayName: string;
   createdAt: string;
+  isAdmin?: boolean;
+}
+
+export interface AuthStatusPayload {
+  user: AuthUser | null;
+  inviteRequired: boolean;
+}
+
+export interface InviteCode {
+  code: string;
+  label: string;
+  createdBy: string;
+  maxUses: number;
+  usesCount: number;
+  expiresAt?: string;
+  revoked: boolean;
+  createdAt: string;
+}
+
+export interface ListingStats {
+  active: number;
+  gone: number;
+  newLast24h: number;
+  priceDrops: number;
+}
+
+export interface AdminOverviewPayload {
+  inviteOnly: boolean;
+  hasStaticInviteCode: boolean;
+  invites: InviteCode[];
+  users: AuthUser[];
+  listingStats: ListingStats;
+  listingTotal: number;
+  cachedStreetIsochrones: number;
+  syncStatus: SyncJobStatus;
 }
 
 export interface MapperFilterState {
@@ -463,17 +498,26 @@ export async function seedSampleListings(replace = true): Promise<Listing[]> {
 
 // Auth & User Profile API
 
-export async function fetchCurrentUser(signal?: AbortSignal): Promise<AuthUser | null> {
+export async function fetchAuthStatus(signal?: AbortSignal): Promise<AuthStatusPayload> {
   const res = await fetch('/api/auth/me', { signal });
-  if (!res.ok) return null;
+  if (!res.ok) return { user: null, inviteRequired: false };
   const data = await res.json();
-  return data.user ?? null;
+  return {
+    user: data.user ?? null,
+    inviteRequired: Boolean(data.inviteRequired),
+  };
+}
+
+export async function fetchCurrentUser(signal?: AbortSignal): Promise<AuthUser | null> {
+  const status = await fetchAuthStatus(signal);
+  return status.user;
 }
 
 export async function registerAccount(params: {
   email: string;
   password: string;
   displayName?: string;
+  inviteCode?: string;
 }): Promise<AuthUser> {
   const res = await fetch('/api/auth/register', {
     method: 'POST',
@@ -558,6 +602,72 @@ export async function deleteSavedFilter(id: string): Promise<SavedFilterPreset[]
     throw new Error(data.error || `Delete filter failed (${res.status})`);
   }
   return data.filters ?? [];
+}
+
+// Admin Control Panel API
+
+export async function fetchAdminOverview(signal?: AbortSignal): Promise<AdminOverviewPayload> {
+  const res = await fetch('/api/admin/overview', { signal });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `GET /api/admin/overview failed: ${res.status}`);
+  return data;
+}
+
+export async function updateAdminSettings(params: { inviteOnly: boolean }): Promise<{ inviteOnly: boolean }> {
+  const res = await fetch('/api/admin/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `POST /api/admin/settings failed: ${res.status}`);
+  return data;
+}
+
+export async function createInviteCode(params: {
+  label?: string;
+  maxUses: number;
+  ttlHours: number;
+}): Promise<{ invite: InviteCode; invites: InviteCode[] }> {
+  const res = await fetch('/api/admin/invites', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `POST /api/admin/invites failed: ${res.status}`);
+  return data;
+}
+
+export async function revokeInviteCode(code: string): Promise<InviteCode[]> {
+  const res = await fetch(`/api/admin/invites/${encodeURIComponent(code)}/revoke`, {
+    method: 'POST',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Revoke invite failed: ${res.status}`);
+  return data.invites ?? [];
+}
+
+export async function deleteInviteCode(code: string): Promise<InviteCode[]> {
+  const res = await fetch(`/api/admin/invites/${encodeURIComponent(code)}`, {
+    method: 'DELETE',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Delete invite failed: ${res.status}`);
+  return data.invites ?? [];
+}
+
+export async function clearAllListings(): Promise<void> {
+  const res = await fetch('/api/listings', { method: 'DELETE' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `DELETE /api/listings failed: ${res.status}`);
+}
+
+export async function refreshTflNetwork(): Promise<{ stationCount: number; lineCount: number }> {
+  const res = await fetch('/api/network/refresh', { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `POST /api/network/refresh failed: ${res.status}`);
+  return data;
 }
 
 export async function requestDrilldown(params: {

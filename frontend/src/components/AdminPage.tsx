@@ -1,0 +1,668 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Ban,
+  Check,
+  Copy,
+  Database,
+  KeyRound,
+  Link2,
+  Plus,
+  Radar,
+  RefreshCw,
+  Shield,
+  Square,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import {
+  clearAllListings,
+  createInviteCode,
+  deleteInviteCode,
+  fetchAdminOverview,
+  refreshTflNetwork,
+  revokeInviteCode,
+  seedSampleListings,
+  updateAdminSettings,
+} from '../services/apiClient';
+import type { AdminOverviewPayload, InviteCode, SyncJobStatus } from '../services/apiClient';
+
+interface AdminPageProps {
+  syncStatus: SyncJobStatus | null;
+  reachableStationCount: number;
+  onStartRadiusSync: () => void;
+  onStartLondonSync: () => void;
+  onStopSync: () => void;
+  onListingsChanged: () => void;
+  onInviteOnlyChanged: (inviteOnly: boolean) => void;
+  onClose: () => void;
+}
+
+function getInviteStatus(inv: InviteCode): { label: string; className: string } {
+  if (inv.revoked) {
+    return { label: 'Revoked', className: 'bg-slate-100 text-slate-500 border-slate-200' };
+  }
+  if (inv.expiresAt && new Date(inv.expiresAt).getTime() < Date.now()) {
+    return { label: 'Expired', className: 'bg-amber-50 text-amber-700 border-amber-200' };
+  }
+  if (inv.maxUses > 0 && inv.usesCount >= inv.maxUses) {
+    return { label: 'Used up', className: 'bg-slate-100 text-slate-600 border-slate-200' };
+  }
+  return { label: 'Active', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+}
+
+function formatDate(iso?: string): string {
+  if (!iso) return 'Never';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function AdminPage({
+  syncStatus,
+  reachableStationCount,
+  onStartRadiusSync,
+  onStartLondonSync,
+  onStopSync,
+  onListingsChanged,
+  onInviteOnlyChanged,
+  onClose,
+}: AdminPageProps) {
+  const [overview, setOverview] = useState<AdminOverviewPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Invite creation form
+  const [label, setLabel] = useState('');
+  const [maxUses, setMaxUses] = useState<number>(1);
+  const [ttlHours, setTtlHours] = useState<number>(168); // 7 days
+  const [creatingInvite, setCreatingInvite] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Danger zone / network refresh states
+  const [refreshingTfl, setRefreshingTfl] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+
+  const loadOverview = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const data = await fetchAdminOverview(signal);
+      setOverview(data);
+      setError(null);
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') {
+        setError(err instanceof Error ? err.message : 'Failed to load admin overview');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadOverview(controller.signal);
+    return () => controller.abort();
+  }, [loadOverview]);
+
+  // Refresh overview stats when sync status transitions
+  useEffect(() => {
+    if (syncStatus && !syncStatus.running && syncStatus.finishedAt) {
+      void loadOverview();
+    }
+  }, [syncStatus?.running, syncStatus?.finishedAt, loadOverview]);
+
+  const activeSync = syncStatus ?? overview?.syncStatus ?? null;
+  const isRunning = Boolean(activeSync?.running);
+  const pct =
+    activeSync && activeSync.areasTotal > 0
+      ? Math.round((activeSync.areasDone / activeSync.areasTotal) * 100)
+      : 0;
+
+  async function copyText(key: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1800);
+    } catch {
+      // Clipboard restricted
+    }
+  }
+
+  async function handleToggleInviteOnly(next: boolean) {
+    try {
+      const res = await updateAdminSettings({ inviteOnly: next });
+      setOverview((prev) => (prev ? { ...prev, inviteOnly: res.inviteOnly } : prev));
+      onInviteOnlyChanged(res.inviteOnly);
+      setNotice(
+        res.inviteOnly
+          ? 'Registration is now invite-only.'
+          : 'Registration is now open without an invite code.'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update setting');
+    }
+  }
+
+  async function handleCreateInvite(e: React.FormEvent) {
+    e.preventDefault();
+    setCreatingInvite(true);
+    setError(null);
+    try {
+      const res = await createInviteCode({
+        label: label.trim(),
+        maxUses,
+        ttlHours,
+      });
+      setOverview((prev) => (prev ? { ...prev, invites: res.invites } : prev));
+      setLabel('');
+      setNotice(`Created invite code ${res.invite.code}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create invite code');
+    } finally {
+      setCreatingInvite(false);
+    }
+  }
+
+  async function handleRevokeInvite(code: string) {
+    try {
+      const invites = await revokeInviteCode(code);
+      setOverview((prev) => (prev ? { ...prev, invites } : prev));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to revoke invite');
+    }
+  }
+
+  async function handleDeleteInvite(code: string) {
+    try {
+      const invites = await deleteInviteCode(code);
+      setOverview((prev) => (prev ? { ...prev, invites } : prev));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete invite');
+    }
+  }
+
+  async function handleRefreshTfl() {
+    setRefreshingTfl(true);
+    setError(null);
+    try {
+      const res = await refreshTflNetwork();
+      setNotice(`TfL network refreshed: ${res.stationCount} stations across ${res.lineCount} lines.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to refresh TfL network');
+    } finally {
+      setRefreshingTfl(false);
+    }
+  }
+
+  async function handleSeedSamples() {
+    setBusyAction('seed');
+    setError(null);
+    try {
+      await seedSampleListings(false);
+      onListingsChanged();
+      await loadOverview();
+      setNotice('Sample London listings seeded.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to seed sample listings');
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleClearListings() {
+    if (!confirmClear) {
+      setConfirmClear(true);
+      window.setTimeout(() => setConfirmClear(false), 5000);
+      return;
+    }
+    setBusyAction('clear');
+    setConfirmClear(false);
+    setError(null);
+    try {
+      await clearAllListings();
+      onListingsChanged();
+      await loadOverview();
+      setNotice('All rental listings cleared from SQLite.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to clear listings');
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-40 overflow-y-auto bg-slate-100 text-slate-900">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-3.5">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Back to Map
+            </button>
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-teal-700 text-white shadow-xs">
+                <Shield className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <h1 className="text-sm font-bold tracking-tight text-slate-900">
+                  Admin Control Panel
+                </h1>
+                <p className="text-[11px] text-slate-500">
+                  Invite codes, SpareRoom sync, and destructive database actions
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void loadOverview()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            Refresh
+          </button>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl space-y-6 px-5 py-6">
+        {error && (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800"
+          >
+            {error}
+          </div>
+        )}
+        {notice && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800">
+            {notice}
+          </div>
+        )}
+
+        {loading && !overview ? (
+          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+            Loading admin overview…
+          </div>
+        ) : overview && (
+          <>
+            {/* Summary Metrics */}
+            <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              {[
+                { label: 'Active listings', value: overview.listingStats.active },
+                { label: 'New (24h)', value: overview.listingStats.newLast24h },
+                { label: 'Price drops', value: overview.listingStats.priceDrops },
+                { label: 'Gone', value: overview.listingStats.gone },
+                { label: 'Street shapes', value: overview.cachedStreetIsochrones },
+                { label: 'Users', value: overview.users.length },
+              ].map((stat) => (
+                <div
+                  key={stat.label}
+                  className="rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-2xs"
+                >
+                  <p className="text-[11px] font-medium text-slate-500">{stat.label}</p>
+                  <p className="mt-1 font-mono text-xl font-bold tabular-nums text-slate-900">
+                    {stat.value.toLocaleString()}
+                  </p>
+                </div>
+              ))}
+            </section>
+
+            {/* Section 1: Beta Invite Codes */}
+            <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-4">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">Beta Invite Codes</h2>
+                    <p className="text-xs text-slate-500">
+                      Generate shareable invite links with expiry TTLs and usage limits.
+                    </p>
+                  </div>
+                </div>
+
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 select-none">
+                  <input
+                    type="checkbox"
+                    checked={overview.inviteOnly}
+                    onChange={(e) => void handleToggleInviteOnly(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-teal-700"
+                  />
+                  Require invite code to sign up
+                </label>
+              </div>
+
+              {/* Create Invite Form */}
+              <form
+                onSubmit={handleCreateInvite}
+                className="mt-4 grid grid-cols-1 gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 sm:grid-cols-12"
+              >
+                <div className="sm:col-span-5">
+                  <label htmlFor="invite-label" className="mb-1 block text-[11px] font-semibold text-slate-600">
+                    Label (optional)
+                  </label>
+                  <input
+                    id="invite-label"
+                    type="text"
+                    value={label}
+                    onChange={(e) => setLabel(e.target.value)}
+                    placeholder="e.g. Alex, Flatshare mates"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label htmlFor="invite-uses" className="mb-1 block text-[11px] font-semibold text-slate-600">
+                    Max uses
+                  </label>
+                  <select
+                    id="invite-uses"
+                    value={maxUses}
+                    onChange={(e) => setMaxUses(Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  >
+                    <option value={1}>1 use</option>
+                    <option value={3}>3 uses</option>
+                    <option value={5}>5 uses</option>
+                    <option value={10}>10 uses</option>
+                    <option value={0}>Unlimited</option>
+                  </select>
+                </div>
+
+                <div className="sm:col-span-3">
+                  <label htmlFor="invite-ttl" className="mb-1 block text-[11px] font-semibold text-slate-600">
+                    Expires in (TTL)
+                  </label>
+                  <select
+                    id="invite-ttl"
+                    value={ttlHours}
+                    onChange={(e) => setTtlHours(Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  >
+                    <option value={24}>24 hours</option>
+                    <option value={72}>3 days</option>
+                    <option value={168}>7 days</option>
+                    <option value={720}>30 days</option>
+                    <option value={0}>Never</option>
+                  </select>
+                </div>
+
+                <div className="flex items-end sm:col-span-2">
+                  <button
+                    type="submit"
+                    disabled={creatingInvite}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Generate
+                  </button>
+                </div>
+              </form>
+
+              {/* Existing Invite Codes */}
+              <div className="mt-4 space-y-2">
+                {overview.invites.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 py-5 text-center text-xs text-slate-400">
+                    No invite codes generated yet.
+                  </p>
+                ) : (
+                  overview.invites.map((inv) => {
+                    const st = getInviteStatus(inv);
+                    const inviteUrl = `${window.location.origin}/?invite=${encodeURIComponent(inv.code)}`;
+                    return (
+                      <div
+                        key={inv.code}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 px-3.5 py-2.5 text-xs"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <code className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-bold text-slate-900">
+                              {inv.code}
+                            </code>
+                            <span className={`rounded-full border px-2 py-0.25 text-[10px] font-semibold ${st.className}`}>
+                              {st.label}
+                            </span>
+                            {inv.label && (
+                              <span className="font-medium text-slate-700">{inv.label}</span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500">
+                            Uses: <strong className="font-mono">{inv.usesCount}/{inv.maxUses === 0 ? '∞' : inv.maxUses}</strong>
+                            {' · '}Expires: <strong>{formatDate(inv.expiresAt)}</strong>
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void copyText(`code:${inv.code}`, inv.code)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            {copiedKey === `code:${inv.code}` ? (
+                              <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                            ) : (
+                              <Copy className="h-3 w-3" aria-hidden="true" />
+                            )}
+                            Code
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void copyText(`link:${inv.code}`, inviteUrl)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
+                          >
+                            {copiedKey === `link:${inv.code}` ? (
+                              <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                            ) : (
+                              <Link2 className="h-3 w-3" aria-hidden="true" />
+                            )}
+                            Share link
+                          </button>
+                          {!inv.revoked && (
+                            <button
+                              type="button"
+                              onClick={() => void handleRevokeInvite(inv.code)}
+                              title="Revoke invite code"
+                              aria-label={`Revoke invite code ${inv.code}`}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-amber-50 hover:text-amber-700"
+                            >
+                              <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteInvite(inv.code)}
+                            title="Delete invite code"
+                            aria-label={`Delete invite code ${inv.code}`}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 hover:bg-rose-50 hover:text-rose-700"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+
+            {/* Section 2: Data Sync & Network Refresh */}
+            <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+              <div className="flex items-center gap-2 border-b border-slate-200/80 pb-4">
+                <Database className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">SpareRoom Sync &amp; TfL Data</h2>
+                  <p className="text-xs text-slate-500">
+                    Trigger background crawls into SQLite or refresh the TfL station graph.
+                  </p>
+                </div>
+              </div>
+
+              {isRunning && activeSync && (
+                <div className="mt-4 rounded-xl border border-teal-200 bg-teal-50/80 p-3.5">
+                  <div className="flex items-center justify-between gap-2 text-xs font-semibold text-teal-900">
+                    <span className="inline-flex items-center gap-1.5">
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      {activeSync.mode === 'london' ? 'Full London Sync' : 'Wide Radius Sync'}
+                      {activeSync.currentArea ? ` · ${activeSync.currentArea}` : ''}
+                    </span>
+                    <span className="font-mono tabular-nums">
+                      {activeSync.areasDone}/{activeSync.areasTotal} ({pct}%)
+                    </span>
+                  </div>
+                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-teal-200/80">
+                    <div
+                      className="h-full rounded-full bg-teal-700 transition-all duration-300"
+                      style={{ width: `${Math.max(4, pct)}%` }}
+                    />
+                  </div>
+                  <div className="mt-2 flex items-center justify-between text-xs text-teal-800">
+                    <span className="font-mono tabular-nums">
+                      +{activeSync.newSaved} new · {activeSync.touchedExisting} refreshed
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onStopSync}
+                      className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-50"
+                    >
+                      <Square className="h-3 w-3 fill-rose-600" aria-hidden="true" />
+                      Stop sync
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!isRunning && activeSync?.finishedAt && (
+                <p className="mt-3 text-xs text-slate-600">
+                  Last sync ({activeSync.mode}): <strong>+{activeSync.newSaved}</strong> new,{' '}
+                  <strong>{activeSync.touchedExisting}</strong> refreshed
+                  {activeSync.markedGone > 0 ? `, ${activeSync.markedGone} marked gone` : ''}.
+                </p>
+              )}
+
+              <div className="mt-4 flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  disabled={isRunning}
+                  onClick={onStartRadiusSync}
+                  className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-50"
+                >
+                  <Radar className="h-4 w-4" aria-hidden="true" />
+                  Sync Active Radius ({reachableStationCount} stations)
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isRunning}
+                  onClick={onStartLondonSync}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <Database className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                  Sync Full London (~95 postcodes)
+                </button>
+
+                <button
+                  type="button"
+                  disabled={refreshingTfl}
+                  onClick={() => void handleRefreshTfl()}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-4 w-4 text-slate-600 ${refreshingTfl ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  Refresh TfL Network
+                </button>
+              </div>
+            </section>
+
+            {/* Section 3: Registered Users */}
+            <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+              <div className="flex items-center gap-2 border-b border-slate-200/80 pb-4">
+                <Users className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                <h2 className="text-sm font-bold text-slate-900">
+                  Registered Users ({overview.users.length})
+                </h2>
+              </div>
+
+              <div className="mt-3 divide-y divide-slate-100">
+                {overview.users.map((u) => (
+                  <div key={u.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-teal-700 text-xs font-bold uppercase text-white">
+                        {u.displayName.slice(0, 1)}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-semibold text-slate-900">{u.displayName}</span>
+                          {u.isAdmin && (
+                            <span className="rounded-full bg-teal-100 px-1.5 py-0.25 text-[9px] font-bold uppercase text-teal-800">
+                              Admin
+                            </span>
+                          )}
+                        </div>
+                        <p className="truncate text-[11px] text-slate-500">{u.email}</p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-[11px] text-slate-400">
+                      Joined {formatDate(u.createdAt)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* Section 4: Danger Zone */}
+            <section className="rounded-2xl border border-rose-200 bg-rose-50/40 p-5">
+              <div className="flex items-center gap-2 border-b border-rose-200/80 pb-3">
+                <AlertTriangle className="h-4 w-4 text-rose-600" aria-hidden="true" />
+                <div>
+                  <h2 className="text-sm font-bold text-rose-900">Danger Zone</h2>
+                  <p className="text-xs text-rose-700/80">
+                    Destructive database operations. Regular users never see or access these endpoints.
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => void handleSeedSamples()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Seed 30 Sample Listings
+                </button>
+
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => void handleClearListings()}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                    confirmClear
+                      ? 'bg-rose-700 text-white shadow-sm hover:bg-rose-800'
+                      : 'border border-rose-300 bg-white text-rose-700 hover:bg-rose-50'
+                  }`}
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  {confirmClear ? 'Click again to permanently clear all listings' : 'Clear All Listings'}
+                </button>
+              </div>
+            </section>
+          </>
+        )}
+      </main>
+    </div>
+  );
+}

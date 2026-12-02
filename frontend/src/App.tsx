@@ -6,7 +6,6 @@ import {
   LogIn,
   Plus,
   RefreshCw,
-  TrainFront,
   X,
 } from 'lucide-react';
 import {
@@ -22,7 +21,7 @@ import {
   deleteListingGroup,
   deleteSavedFilter,
   fetchActiveFilterState,
-  fetchCurrentUser,
+  fetchAuthStatus,
   fetchIsochrone,
   fetchListingGroups,
   fetchListings,
@@ -71,6 +70,8 @@ import { SpareRoomFiltersPanel } from './components/SpareRoomFiltersPanel';
 import { ListingModal } from './components/ListingModal';
 import { AuthModal } from './components/AuthModal';
 import { UserProfileMenu } from './components/UserProfileMenu';
+import { AdminPage } from './components/AdminPage';
+import { LogoMark } from './components/LogoMark';
 import type { CommuteDirection, DayType } from './components/CommuteTimeControl';
 import type { IsochroneResponse, NetworkSegment, Station, TransitLine } from './types/transit';
 
@@ -108,8 +109,17 @@ export default function App() {
 
   // Auth, user profile & saved filter presets
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [inviteRequired, setInviteRequired] = useState<boolean>(false);
+  const [urlInviteCode, setUrlInviteCode] = useState<string>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('invite')?.trim() ?? '';
+    } catch {
+      return '';
+    }
+  });
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [authModalReason, setAuthModalReason] = useState<string | null>(null);
+  const [adminOpen, setAdminOpen] = useState<boolean>(false);
   const [savedFilters, setSavedFilters] = useState<SavedFilterPreset[]>([]);
   const [activeMapperPresetId, setActiveMapperPresetId] = useState<string | null>(null);
   const [activeSpareRoomPresetId, setActiveSpareRoomPresetId] = useState<string | null>(null);
@@ -219,8 +229,9 @@ export default function App() {
         fetchShortlist(signal).then(setShortlist).catch(() => {});
         fetchListings(false, signal).then(setListings).catch(() => {});
         fetchSyncStatus(signal).then(setSyncStatus).catch(() => {});
-        fetchCurrentUser(signal)
-          .then((user) => {
+        fetchAuthStatus(signal)
+          .then(({ user, inviteRequired: req }) => {
+            setInviteRequired(req);
             if (user) {
               void hydrateUserSession(user, net.stations, signal);
             } else {
@@ -620,10 +631,20 @@ export default function App() {
     setAuthModalOpen(true);
   }
 
+  // If visitor opened a shareable /?invite=CODE link while signed out, open Create Account modal
+  useEffect(() => {
+    if (!urlInviteCode || dataSource === 'dummy') return;
+    if (!currentUser) {
+      setAuthModalReason('You have been invited to join London Mapper.');
+      setAuthModalOpen(true);
+    }
+  }, [urlInviteCode, dataSource, currentUser]);
+
   async function handleLogout() {
     await logoutAccount().catch(() => {});
     hydratedUserIdRef.current = null;
     setCurrentUser(null);
+    setAdminOpen(false);
     setListingGroups([]);
     setSavedListings([]);
     setSavedFilters([]);
@@ -788,9 +809,7 @@ export default function App() {
                 aria-expanded={mapperExpanded}
                 className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-teal-700"
               >
-                <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-teal-700 text-white shadow-xs">
-                  <TrainFront className="h-4 w-4" aria-hidden="true" />
-                </span>
+                <LogoMark className="h-7 w-7 shrink-0 shadow-xs" />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <h1 className="text-sm font-bold tracking-tight text-slate-900">
@@ -1026,7 +1045,6 @@ export default function App() {
           inRadiusCount={matchedListings.length}
           totalCount={listings.length}
           isBackendLive={dataSource !== 'dummy'}
-          syncStatus={syncStatus}
           groups={listingGroups}
           savedListings={savedListings}
           savedSpareRoomFilters={spareroomPresets}
@@ -1038,9 +1056,6 @@ export default function App() {
             setActiveCoupledPresetId(null);
           }}
           onToggleShow={setShowListings}
-          onStartRadiusSync={handleStartRadiusSync}
-          onStartLondonSync={handleStartLondonSync}
-          onStopSync={handleStopSync}
           onCreateGroup={handleCreateListingGroup}
           onDeleteGroup={handleDeleteListingGroup}
           onSaveSpareRoomPreset={handleSaveSpareRoomPreset}
@@ -1086,6 +1101,7 @@ export default function App() {
             }
             onCreateGroup={handleCreateListingGroup}
             onDeleteGroup={handleDeleteListingGroup}
+            onOpenAdmin={currentUser.isAdmin ? () => setAdminOpen(true) : undefined}
             onLogout={handleLogout}
           />
         ) : (
@@ -1134,11 +1150,41 @@ export default function App() {
         onInspectNearestStation={handleInspectNearestStationByName}
       />
 
+      {/* Admin-Only Control Panel Page */}
+      {adminOpen && currentUser?.isAdmin && (
+        <AdminPage
+          syncStatus={syncStatus}
+          reachableStationCount={isochrone.reachableStations.length}
+          onStartRadiusSync={handleStartRadiusSync}
+          onStartLondonSync={handleStartLondonSync}
+          onStopSync={handleStopSync}
+          onListingsChanged={() => {
+            fetchListings(Boolean(spareRoomFilters.includeGone))
+              .then(setListings)
+              .catch(() => {});
+          }}
+          onInviteOnlyChanged={setInviteRequired}
+          onClose={() => setAdminOpen(false)}
+        />
+      )}
+
       {/* User Account Sign-In / Register Modal */}
       <AuthModal
         open={authModalOpen}
+        initialInviteCode={urlInviteCode}
         reason={authModalReason}
+        inviteRequired={inviteRequired || Boolean(urlInviteCode)}
         onSuccess={(user) => {
+          if (urlInviteCode) {
+            setUrlInviteCode('');
+            try {
+              const url = new URL(window.location.href);
+              url.searchParams.delete('invite');
+              window.history.replaceState({}, '', url.toString());
+            } catch {
+              // Ignore
+            }
+          }
           void hydrateUserSession(user);
         }}
         onClose={() => setAuthModalOpen(false)}

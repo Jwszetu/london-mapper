@@ -3,18 +3,14 @@ import {
   Bookmark,
   ChevronDown,
   ChevronUp,
-  Database,
   Eye,
   EyeOff,
   Heart,
   Home,
   LogIn,
   Plus,
-  Radar,
-  RefreshCw,
   RotateCcw,
   SlidersHorizontal,
-  Square,
   X,
 } from 'lucide-react';
 import type {
@@ -23,7 +19,6 @@ import type {
   SavedFilterPreset,
   SavedListing,
   SpareRoomFilters,
-  SyncJobStatus,
 } from '../services/apiClient';
 
 interface SpareRoomFiltersPanelProps {
@@ -33,7 +28,6 @@ interface SpareRoomFiltersPanelProps {
   inRadiusCount: number;
   totalCount: number;
   isBackendLive: boolean;
-  syncStatus: SyncJobStatus | null;
   groups: ListingGroup[];
   savedListings: SavedListing[];
   savedSpareRoomFilters: SavedFilterPreset[];
@@ -41,9 +35,6 @@ interface SpareRoomFiltersPanelProps {
   onChangeFilters: (next: SpareRoomFilters) => void;
   onResetFilters: () => void;
   onToggleShow: (next: boolean) => void;
-  onStartRadiusSync: () => void;
-  onStartLondonSync: () => void;
-  onStopSync: () => void;
   onCreateGroup: (name: string, color: string) => void;
   onDeleteGroup: (id: string) => void;
   onSaveSpareRoomPreset: (name: string) => void;
@@ -140,7 +131,6 @@ export function SpareRoomFiltersPanel({
   inRadiusCount,
   totalCount,
   isBackendLive,
-  syncStatus,
   groups,
   savedListings,
   savedSpareRoomFilters,
@@ -148,9 +138,6 @@ export function SpareRoomFiltersPanel({
   onChangeFilters,
   onResetFilters,
   onToggleShow,
-  onStartRadiusSync,
-  onStartLondonSync,
-  onStopSync,
   onCreateGroup,
   onDeleteGroup,
   onSaveSpareRoomPreset,
@@ -165,11 +152,6 @@ export function SpareRoomFiltersPanel({
   const [addingPreset, setAddingPreset] = useState(false);
   const [newPresetName, setNewPresetName] = useState('');
   const activeCount = countActiveFilters(filters);
-  const isRunning = Boolean(syncStatus?.running);
-  const pct =
-    syncStatus && syncStatus.areasTotal > 0
-      ? Math.round((syncStatus.areasDone / syncStatus.areasTotal) * 100)
-      : 0;
 
   const savedCountByGroup = new Map<string, number>();
   for (const s of savedListings) {
@@ -578,17 +560,17 @@ export function SpareRoomFiltersPanel({
         {/* 0. Lifecycle Tags (Local DB) */}
         <div className="flex flex-wrap gap-1.5">
           <CheckPill
-            label={`New (24h)${syncStatus?.stats.newLast24h ? ` · ${syncStatus.stats.newLast24h}` : ''}`}
+            label="New (24h)"
             checked={!!filters.onlyNew}
             onChange={(v) => patch({ onlyNew: v })}
           />
           <CheckPill
-            label={`Price drops${syncStatus?.stats.priceDrops ? ` · ${syncStatus.stats.priceDrops}` : ''}`}
+            label="Price drops"
             checked={!!filters.onlyPriceDrops}
             onChange={(v) => patch({ onlyPriceDrops: v })}
           />
           <CheckPill
-            label={`Show gone${syncStatus?.stats.gone ? ` · ${syncStatus.stats.gone}` : ''}`}
+            label="Show gone"
             checked={!!filters.includeGone}
             onChange={(v) => patch({ includeGone: v })}
           />
@@ -1033,84 +1015,17 @@ export function SpareRoomFiltersPanel({
         </details>
       </div>
 
-      {/* Footer Actions & Live Sync Progress */}
-      <div className="border-t border-slate-200/80 bg-slate-50/70 px-4 py-3">
-        {isRunning && syncStatus && (
-          <div className="mb-2.5 rounded-xl border border-teal-200 bg-teal-50/80 p-2.5">
-            <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-teal-900">
-              <span className="inline-flex items-center gap-1.5">
-                <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
-                {syncStatus.mode === 'london' ? 'Full London Sync' : 'Wide Radius Sync'}
-                {syncStatus.currentArea ? ` · ${syncStatus.currentArea}` : ''}
-              </span>
-              <span className="font-mono tabular-nums">
-                {syncStatus.areasDone}/{syncStatus.areasTotal}
-              </span>
-            </div>
-            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-teal-200/80">
-              <div
-                className="h-full rounded-full bg-teal-700 transition-all duration-300"
-                style={{ width: `${Math.max(4, pct)}%` }}
-              />
-            </div>
-            <div className="mt-1.5 flex items-center justify-between text-[10px] text-teal-800">
-              <span className="font-mono tabular-nums">
-                +{syncStatus.newSaved} new · {syncStatus.touchedExisting} cached
-              </span>
-              <button
-                type="button"
-                onClick={onStopSync}
-                className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 font-semibold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-50"
-              >
-                <Square className="h-2.5 w-2.5 fill-rose-600" aria-hidden="true" />
-                Stop
-              </button>
-            </div>
-          </div>
-        )}
-
-        {!isRunning && syncStatus?.finishedAt && (
-          <p className="mb-2 text-[10px] font-medium text-slate-600">
-            Last sync ({syncStatus.mode}): <strong>+{syncStatus.newSaved}</strong> new,{' '}
-            <strong>{syncStatus.touchedExisting}</strong> refreshed
-            {syncStatus.markedGone > 0 ? `, ${syncStatus.markedGone} marked gone` : ''}.
-          </p>
-        )}
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            disabled={!isBackendLive || isRunning}
-            onClick={onStartRadiusSync}
-            title="Scan every reachable Tube/rail stop in your active search space (1-mile radius per stop)"
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-2.5 py-2 text-[11px] font-semibold text-white shadow-xs transition hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-teal-700 disabled:opacity-50"
-          >
-            <Radar className="h-3.5 w-3.5" aria-hidden="true" />
-            Sync Radius
-          </button>
-
-          <button
-            type="button"
-            disabled={!isBackendLive || isRunning}
-            onClick={onStartLondonSync}
-            title="Background crawl across all ~95 London postcodes into SQLite (skips cached IDs, tracks New/Gone/Price drops)"
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-800 shadow-2xs transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-teal-700 disabled:opacity-50"
-          >
-            <Database className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
-            Sync London
-          </button>
-
-          <button
-            type="button"
-            disabled={isRunning || activeCount === 0}
-            onClick={onResetFilters}
-            title="Reset all SpareRoom filters"
-            aria-label="Reset all SpareRoom filters"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-teal-700 disabled:opacity-40"
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </div>
+      {/* Footer: Reset Filters */}
+      <div className="border-t border-slate-200/80 bg-slate-50/70 px-4 py-2.5">
+        <button
+          type="button"
+          disabled={activeCount === 0}
+          onClick={onResetFilters}
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-teal-700 disabled:opacity-40"
+        >
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+          Reset filters
+        </button>
       </div>
     </section>
   );
