@@ -10,6 +10,7 @@ import (
 	"london-mapper/backend/internal/api"
 	"london-mapper/backend/internal/config"
 	"london-mapper/backend/internal/google"
+	"london-mapper/backend/internal/listings"
 	"london-mapper/backend/internal/router"
 	"london-mapper/backend/internal/store"
 	"london-mapper/backend/internal/tfl"
@@ -37,6 +38,14 @@ func main() {
 		usage.Limit,
 		cfg.GoogleMapsAPIKey != "",
 	)
+
+	if st.CountListings() == 0 {
+		if seeded, err := st.UpsertListings(listings.SampleLondonListings()); err == nil {
+			log.Printf("seeded %d sample London rental listings", seeded)
+		}
+	} else {
+		log.Printf("loaded %d rental listings from sqlite", st.CountListings())
+	}
 
 	client := tfl.NewClient(cfg.TflAppKey)
 	googleRoutes := google.NewRoutesClient(cfg.GoogleMapsAPIKey, cfg.GoogleMonthlyQuotaLimit, st)

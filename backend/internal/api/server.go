@@ -14,6 +14,7 @@ import (
 	"london-mapper/backend/internal/config"
 	"london-mapper/backend/internal/geocode"
 	"london-mapper/backend/internal/google"
+	"london-mapper/backend/internal/listings"
 	"london-mapper/backend/internal/models"
 	"london-mapper/backend/internal/router"
 	"london-mapper/backend/internal/store"
@@ -33,6 +34,8 @@ type Server struct {
 	googleRoutes *google.RoutesClient
 	valhalla     *valhalla.Client
 	geocoder     *geocode.Client
+	scraper      *listings.SpareRoomScraper
+	syncManager  *listings.SyncManager
 	store        *store.Store
 	journeyMu    sync.RWMutex
 	journeyCache map[string]journeyCacheEntry
@@ -46,6 +49,7 @@ func NewServer(
 	valhallaClient *valhalla.Client,
 	st *store.Store,
 ) *Server {
+	scraper := listings.NewSpareRoomScraper()
 	return &Server{
 		cfg:          cfg,
 		engine:       engine,
@@ -53,6 +57,8 @@ func NewServer(
 		googleRoutes: googleRoutes,
 		valhalla:     valhallaClient,
 		geocoder:     geocode.NewClient(),
+		scraper:      scraper,
+		syncManager:  listings.NewSyncManager(scraper, st),
 		store:        st,
 		journeyCache: make(map[string]journeyCacheEntry),
 	}
@@ -72,6 +78,20 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/shortlist", s.handleListShortlist)
 	mux.HandleFunc("POST /api/shortlist", s.handleAddShortlist)
 	mux.HandleFunc("DELETE /api/shortlist/{stationId}", s.handleDeleteShortlist)
+	mux.HandleFunc("GET /api/listings", s.handleListListings)
+	mux.HandleFunc("GET /api/listings/{id}/details", s.handleListingDetails)
+	mux.HandleFunc("POST /api/listings/{id}/save", s.handleSaveListing)
+	mux.HandleFunc("DELETE /api/listings/{id}/save", s.handleUnsaveListing)
+	mux.HandleFunc("GET /api/listing-groups", s.handleListListingGroups)
+	mux.HandleFunc("POST /api/listing-groups", s.handleUpsertListingGroup)
+	mux.HandleFunc("DELETE /api/listing-groups/{id}", s.handleDeleteListingGroup)
+	mux.HandleFunc("POST /api/listings/scrape/spareroom", s.handleScrapeSpareRoom)
+	mux.HandleFunc("POST /api/listings/sync/london", s.handleStartLondonSync)
+	mux.HandleFunc("POST /api/listings/sync/radius", s.handleStartRadiusSync)
+	mux.HandleFunc("GET /api/listings/sync/status", s.handleSyncStatus)
+	mux.HandleFunc("POST /api/listings/sync/stop", s.handleStopSync)
+	mux.HandleFunc("POST /api/listings/seed", s.handleSeedListings)
+	mux.HandleFunc("DELETE /api/listings", s.handleClearListings)
 	return withCORS(mux)
 }
 
@@ -475,6 +495,352 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 		"stationCount": len(snap.Stations),
 		"segmentCount": len(snap.Segments),
 		"fetchedAt":    snap.FetchedAt,
+	})
+}
+
+func (s *Server) handleListListings(w http.ResponseWriter, r *http.Request) {
+	minPrice := 0
+	maxPrice := 0
+	if raw := r.URL.Query().Get("minPrice"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
+			minPrice = v
+		}
+	}
+	if raw := r.URL.Query().Get("maxPrice"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
+			maxPrice = v
+		}
+	}
+	includeGone := r.URL.Query().Get("includeGone") == "true"
+	items, err := s.store.ListListings(minPrice, maxPrice, includeGone)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"listings": items,
+		"total":    len(items),
+		"stats":    s.store.GetListingStats(),
+	})
+}
+
+func (s *Server) handleListingDetails(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "missing listing id")
+		return
+	}
+	item, ok, err := s.store.GetListingByID(id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !ok {
+		writeError(w, http.StatusNotFound, "listing not found")
+		return
+	}
+
+	// Cache parsed details in journeyCache for 15 minutes
+	cacheKey := "listing-details:" + id
+	s.journeyMu.RLock()
+	if entry, found := s.journeyCache[cacheKey]; found && time.Now().Before(entry.expiresAt) {
+		s.journeyMu.RUnlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(entry.data)
+		return
+	}
+	s.journeyMu.RUnlock()
+
+	if item.Source != "spareroom" || item.URL == "" {
+		photos := []string{}
+		if item.ImageURL != "" {
+			photos = append(photos, item.ImageURL)
+		}
+		writeJSON(w, http.StatusOK, listings.ListingDetails{
+			Photos:          photos,
+			FullDescription: item.Description,
+			Specs:           []listings.SpecPair{},
+		})
+		return
+	}
+
+	details, err := s.scraper.FetchListingDetails(r.Context(), item.URL)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if len(details.Photos) == 0 && item.ImageURL != "" {
+		details.Photos = []string{item.ImageURL}
+	}
+	if details.FullDescription == "" {
+		details.FullDescription = item.Description
+	}
+
+	if raw, err := json.Marshal(details); err == nil {
+		s.journeyMu.Lock()
+		s.journeyCache[cacheKey] = journeyCacheEntry{
+			data:      raw,
+			expiresAt: time.Now().Add(15 * time.Minute),
+		}
+		s.journeyMu.Unlock()
+	}
+
+	writeJSON(w, http.StatusOK, details)
+}
+
+func (s *Server) handleListListingGroups(w http.ResponseWriter, r *http.Request) {
+	groups, err := s.store.ListListingGroups()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	saved, err := s.store.ListSavedListings()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"groups": groups,
+		"saved":  saved,
+	})
+}
+
+func (s *Server) handleUpsertListingGroup(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID    string `json:"id"`
+		Name  string `json:"name"`
+		Color string `json:"color"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	if name == "" {
+		writeError(w, http.StatusBadRequest, "group name is required")
+		return
+	}
+	color := strings.TrimSpace(body.Color)
+	if color == "" {
+		color = "#0f766e"
+	}
+	id := strings.TrimSpace(body.ID)
+	if id == "" {
+		slug := strings.ToLower(name)
+		slug = strings.Map(func(r rune) rune {
+			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+				return r
+			}
+			return '-'
+		}, slug)
+		slug = strings.Trim(slug, "-")
+		if slug == "" {
+			slug = fmt.Sprintf("group-%d", time.Now().Unix())
+		}
+		id = slug
+	}
+	if err := s.store.UpsertListingGroup(id, name, color); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.handleListListingGroups(w, r)
+}
+
+func (s *Server) handleDeleteListingGroup(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "missing group id")
+		return
+	}
+	if err := s.store.DeleteListingGroup(id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.handleListListingGroups(w, r)
+}
+
+func (s *Server) handleSaveListing(w http.ResponseWriter, r *http.Request) {
+	listingID := strings.TrimSpace(r.PathValue("id"))
+	if listingID == "" {
+		writeError(w, http.StatusBadRequest, "missing listing id")
+		return
+	}
+	var body struct {
+		GroupID string `json:"groupId"`
+		Note    string `json:"note"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	groupID := strings.TrimSpace(body.GroupID)
+	if groupID == "" {
+		groupID = "favourites"
+	}
+	if err := s.store.SaveListingToGroup(listingID, groupID, strings.TrimSpace(body.Note)); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.handleListListingGroups(w, r)
+}
+
+func (s *Server) handleUnsaveListing(w http.ResponseWriter, r *http.Request) {
+	listingID := strings.TrimSpace(r.PathValue("id"))
+	if listingID == "" {
+		writeError(w, http.StatusBadRequest, "missing listing id")
+		return
+	}
+	if err := s.store.UnsaveListing(listingID); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.handleListListingGroups(w, r)
+}
+
+func (s *Server) handleStartLondonSync(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Filters         listings.SpareRoomFilters `json:"filters"`
+		MaxPagesPerArea int                       `json:"maxPagesPerArea"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+
+	st, err := s.syncManager.StartLondonSync(body.Filters, body.MaxPagesPerArea)
+	if errors.Is(err, listings.ErrSyncAlreadyRunning) {
+		writeJSON(w, http.StatusConflict, st)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, st)
+}
+
+func (s *Server) handleStartRadiusSync(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Anchors           []string                  `json:"anchors"`
+		Filters           listings.SpareRoomFilters `json:"filters"`
+		MilesRadius       int                       `json:"milesRadius"`
+		MaxPagesPerAnchor int                       `json:"maxPagesPerAnchor"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+
+	st, err := s.syncManager.StartRadiusSync(body.Anchors, body.Filters, body.MilesRadius, body.MaxPagesPerAnchor)
+	if errors.Is(err, listings.ErrSyncAlreadyRunning) {
+		writeJSON(w, http.StatusConflict, st)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, st)
+}
+
+func (s *Server) handleSyncStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.syncManager.Status())
+}
+
+func (s *Server) handleStopSync(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.syncManager.Stop())
+}
+
+type scrapeSpareRoomPayload struct {
+	Postcodes     []string                  `json:"postcodes"`
+	SearchURL     string                    `json:"searchUrl"`
+	Filters       listings.SpareRoomFilters `json:"filters"`
+	MaxRentPCM    int                       `json:"maxRentPcm"` // backward-compat shortcut
+	MaxListings   int                       `json:"maxListings"`
+	ReplaceSample bool                      `json:"replaceSample"`
+	ReplaceAll    bool                      `json:"replaceAll"`
+}
+
+func (s *Server) handleScrapeSpareRoom(w http.ResponseWriter, r *http.Request) {
+	var body scrapeSpareRoomPayload
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if body.MaxRentPCM > 0 && body.Filters.MaxRentPCM == 0 {
+		body.Filters.MaxRentPCM = body.MaxRentPCM
+	}
+
+	existingIDs := make(map[string]bool)
+	if !body.ReplaceAll {
+		var err error
+		existingIDs, err = s.store.ExistingListingIDs()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+
+	scrapeCtx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+
+	res, err := s.scraper.Scrape(scrapeCtx, listings.ScrapeRequest{
+		Postcodes:   body.Postcodes,
+		SearchURL:   body.SearchURL,
+		Filters:     body.Filters,
+		MaxListings: body.MaxListings,
+	}, existingIDs)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if body.ReplaceAll {
+		_ = s.store.ClearListings()
+	} else if body.ReplaceSample && len(res.Listings) > 0 {
+		_ = s.store.ClearSampleListings()
+	}
+
+	saved, err := s.store.UpsertListings(res.Listings)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	all, _ := s.store.ListListings(0, 0)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"fetchedCards":    res.FetchedCards,
+		"newSaved":        saved,
+		"skippedExisting": res.SkippedExisting,
+		"errors":          res.Errors,
+		"total":           len(all),
+		"listings":        all,
+	})
+}
+
+func (s *Server) handleSeedListings(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("replace") == "true" {
+		if err := s.store.ClearListings(); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	seeded, err := s.store.UpsertListings(listings.SampleLondonListings())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	all, _ := s.store.ListListings(0, 0)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"seeded":   seeded,
+		"total":    len(all),
+		"listings": all,
+	})
+}
+
+func (s *Server) handleClearListings(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.ClearListings(); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"total":    0,
+		"listings": []store.Listing{},
 	})
 }
 
