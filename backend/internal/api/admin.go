@@ -116,14 +116,12 @@ func (s *Server) handleListingsFreshness(w http.ResponseWriter, r *http.Request)
 
 	out := make([]store.PostcodeSyncRecord, 0, len(listings.LondonOutwardPostcodes))
 	for _, pc := range listings.LondonOutwardPostcodes {
-		coord, hasCoord := centroids[pc]
-		if !hasCoord {
-			continue
-		}
 		rec := recByPostcode[pc]
 		rec.Postcode = pc
-		rec.Lat = coord[0]
-		rec.Lon = coord[1]
+		if coord, hasCoord := centroids[pc]; hasCoord {
+			rec.Lat = coord[0]
+			rec.Lon = coord[1]
+		}
 		out = append(out, rec)
 	}
 

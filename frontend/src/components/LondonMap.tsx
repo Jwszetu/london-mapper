@@ -37,13 +37,23 @@ interface LondonMapProps {
   onSelectListing: (matched: MatchedListing) => void;
 }
 
+interface PostcodePolygonProps {
+  postcode: string;
+  lon: number;
+  lat: number;
+}
+
+type PostcodeGeoJSON = FeatureCollection<Polygon | MultiPolygon, PostcodePolygonProps>;
+
+let cachedPostcodeGeoJSON: PostcodeGeoJSON | null = null;
+
 function freshnessColor(lastSyncedAt?: string): [number, number, number, number] {
-  if (!lastSyncedAt) return [148, 163, 184, 85]; // slate (never scanned)
+  if (!lastSyncedAt) return [148, 163, 184, 70]; // slate (never scanned)
   const ageHours = (Date.now() - new Date(lastSyncedAt).getTime()) / (1000 * 60 * 60);
-  if (ageHours <= 6) return [16, 185, 129, 130]; // emerald (<6h)
-  if (ageHours <= 18) return [20, 184, 166, 115]; // teal (6-18h)
-  if (ageHours <= 36) return [245, 158, 11, 120]; // amber (18-36h)
-  return [244, 63, 94, 110]; // rose (>36h)
+  if (ageHours <= 6) return [16, 185, 129, 115]; // emerald (<6h)
+  if (ageHours <= 18) return [20, 184, 166, 100]; // teal (6-18h)
+  if (ageHours <= 36) return [245, 158, 11, 105]; // amber (18-36h)
+  return [244, 63, 94, 95]; // rose (>36h)
 }
 
 function formatAgeLabel(lastSyncedAt?: string): string {
@@ -102,6 +112,44 @@ export function LondonMap({
     y: number;
     item: PostcodeFreshness;
   } | null>(null);
+  const [postcodeShapes, setPostcodeShapes] = useState<PostcodeGeoJSON | null>(
+    () => cachedPostcodeGeoJSON
+  );
+
+  // Lazy-load London postcode district polygons the first time freshness view is toggled ON
+  useEffect(() => {
+    if (!showFreshness || postcodeShapes) return;
+    let cancelled = false;
+    fetch('/london-postcodes.geojson')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: PostcodeGeoJSON | null) => {
+        if (!cancelled && data && Array.isArray(data.features)) {
+          cachedPostcodeGeoJSON = data;
+          setPostcodeShapes(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [showFreshness, postcodeShapes]);
+
+  const freshnessByPostcode = useMemo(() => {
+    const m = new globalThis.Map<string, PostcodeFreshness>();
+    for (const p of freshnessPostcodes) {
+      m.set(p.postcode.toUpperCase(), p);
+    }
+    return m;
+  }, [freshnessPostcodes]);
+
+  const postcodeLabelPoints = useMemo(() => {
+    if (!postcodeShapes) return [];
+    return postcodeShapes.features.map((f) => ({
+      postcode: f.properties.postcode,
+      lon: f.properties.lon,
+      lat: f.properties.lat,
+    }));
+  }, [postcodeShapes]);
   const [hoverInfo, setHoverInfo] = useState<{
     x: number;
     y: number;
@@ -230,44 +278,56 @@ export function LondonMap({
         },
       }),
 
-      ...(showFreshness
+      ...(showFreshness && postcodeShapes
         ? [
-            new ScatterplotLayer<PostcodeFreshness>({
-              id: 'postcode-freshness-heat',
-              data: freshnessPostcodes,
+            new GeoJsonLayer<PostcodePolygonProps>({
+              id: 'postcode-freshness-jigsaw',
+              data: postcodeShapes,
               pickable: true,
               stroked: true,
               filled: true,
-              radiusUnits: 'meters',
-              radiusMinPixels: 16,
-              radiusMaxPixels: 42,
+              autoHighlight: true,
+              highlightColor: [15, 23, 42, 40],
               lineWidthMinPixels: 1,
               parameters: flat2DParams,
-              getPosition: (d) => [d.lon, d.lat],
-              getRadius: 720,
-              getFillColor: (d) => freshnessColor(d.lastSyncedAt),
-              getLineColor: [255, 255, 255, 190],
-              onHover: (info: PickingInfo<PostcodeFreshness>) => {
-                if (info.object) {
-                  setHoveredFreshness({ x: info.x, y: info.y, item: info.object });
+              getFillColor: (f) => {
+                const code = (f.properties as PostcodePolygonProps)?.postcode?.toUpperCase() ?? '';
+                const rec = freshnessByPostcode.get(code);
+                return freshnessColor(rec?.lastSyncedAt);
+              },
+              getLineColor: [255, 255, 255, 220],
+              updateTriggers: {
+                getFillColor: [freshnessPostcodes],
+              },
+              onHover: (info) => {
+                const props = (info.object as { properties?: PostcodePolygonProps } | undefined)?.properties;
+                if (props?.postcode) {
+                  const rec = freshnessByPostcode.get(props.postcode.toUpperCase()) ?? {
+                    postcode: props.postcode,
+                    cardsSeen: 0,
+                    newSaved: 0,
+                    lat: props.lat,
+                    lon: props.lon,
+                  };
+                  setHoveredFreshness({ x: info.x, y: info.y, item: rec });
                 } else {
                   setHoveredFreshness(null);
                 }
               },
             }),
-            new TextLayer<PostcodeFreshness>({
+            new TextLayer<PostcodePolygonProps>({
               id: 'postcode-freshness-labels',
-              data: freshnessPostcodes,
+              data: postcodeLabelPoints,
               pickable: false,
               parameters: flat2DParams,
               getPosition: (d) => [d.lon, d.lat],
-              getText: (d) => d.postcode,
+              getText: (d) => (zoom >= 10.6 ? d.postcode : ''),
               getSize: 10,
-              getColor: [15, 23, 42, 230],
+              getColor: [15, 23, 42, 215],
               fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
               fontWeight: 700,
-              outlineWidth: 2,
-              outlineColor: [255, 255, 255, 230],
+              outlineWidth: 2.5,
+              outlineColor: [255, 255, 255, 235],
             }),
           ]
         : []),
@@ -401,6 +461,9 @@ export function LondonMap({
     displayStations,
     visibleBands,
     showFreshness,
+    postcodeShapes,
+    postcodeLabelPoints,
+    freshnessByPostcode,
     freshnessPostcodes,
     isochrone.destination.id,
     segmentsData,
