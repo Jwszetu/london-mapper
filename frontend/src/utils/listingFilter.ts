@@ -5,8 +5,10 @@ import type {
   ListingGroup,
   SavedListing,
   SpareRoomFilters,
+  StayFilters,
 } from '../services/apiClient';
 import type { IsochroneBandProperties, ReachableStation } from '../types/transit';
+import { countTripNights } from './deeplinks';
 
 export interface MatchedListing {
   listing: Listing;
@@ -151,4 +153,116 @@ export function extractReachableStationAnchors(
   }
 
   return anchors;
+}
+
+/**
+ * Safely extracts parsed JSON attributes from a multi-source listing.
+ */
+export function parseListingAttributes(listing: Listing): Record<string, unknown> {
+  if (!listing.attributesJson) return {};
+  try {
+    const parsed = JSON.parse(listing.attributesJson);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Returns the canonical display price for either a rental (pricePcm) or short stay (priceAmount).
+ */
+export function getListingPrice(listing: Listing): number {
+  if (typeof listing.priceAmount === 'number' && listing.priceAmount > 0) {
+    return listing.priceAmount;
+  }
+  return listing.pricePcm || 0;
+}
+
+/**
+ * Filters short-stay listings inside visible commute isochrone polygons using unified StayFilters.
+ */
+export function filterStaysInBands(
+  listings: Listing[],
+  visibleBands: FeatureCollection<Polygon | MultiPolygon, IsochroneBandProperties>,
+  filters: StayFilters,
+  savedByListingId?: Map<string, SavedListing>,
+  groupById?: Map<string, ListingGroup>
+): MatchedListing[] {
+  if (listings.length === 0 || visibleBands.features.length === 0) {
+    return [];
+  }
+
+  const sortedBands = [...visibleBands.features].sort(
+    (a, b) => a.properties.bandIndex - b.properties.bandIndex
+  );
+
+  const kw = (filters.keyword ?? '').trim().toLowerCase();
+  const tripNights = countTripNights(filters.checkIn, filters.checkOut);
+  const sourceSet = filters.sources.length > 0 ? new Set(filters.sources) : null;
+  const stayTypeSet = filters.stayTypes.length > 0 ? new Set(filters.stayTypes) : null;
+  const matched: MatchedListing[] = [];
+
+  for (const listing of listings) {
+    if (listing.status === 'gone') continue;
+
+    const saved = savedByListingId?.get(listing.id);
+    const savedGroup = saved && groupById ? groupById.get(saved.groupId) : undefined;
+
+    if (filters.onlySaved && !savedGroup) continue;
+    if (filters.selectedGroupId && savedGroup?.id !== filters.selectedGroupId) continue;
+
+    if (sourceSet && !sourceSet.has(listing.source)) continue;
+    if (stayTypeSet && listing.stayType && !stayTypeSet.has(listing.stayType)) continue;
+
+    const price = getListingPrice(listing);
+    if (price === 0) {
+      if (!filters.includeUnpriced) continue;
+    } else {
+      if (filters.minPrice && price < filters.minPrice) continue;
+      if (filters.maxPrice && price > filters.maxPrice) continue;
+    }
+
+    if (filters.minRating && (listing.rating ?? 0) < filters.minRating) continue;
+    if (filters.minStars && listing.stayType === 'hotel' && (listing.starRating ?? 0) < filters.minStars) {
+      continue;
+    }
+    if (listing.minNights && listing.minNights > tripNights) continue;
+
+    if (filters.superhostOnly) {
+      const attrs = parseListingAttributes(listing);
+      // Graceful semantics: keep hotels if they have high rating >= 4.5, filter Airbnb to superhost
+      if (listing.source === 'inside_airbnb' && !attrs.superhost) continue;
+      if (listing.source === 'nuitee' && (listing.rating ?? 0) < 4.5) continue;
+    }
+
+    if (kw) {
+      const text = `${listing.title} ${listing.description} ${listing.area} ${listing.postcode} ${listing.nearestStation ?? ''}`.toLowerCase();
+      if (!text.includes(kw)) continue;
+    }
+
+    const pt = point([listing.lon, listing.lat]);
+    for (const band of sortedBands) {
+      try {
+        if (booleanPointInPolygon(pt, band)) {
+          matched.push({
+            listing,
+            bandIndex: band.properties.bandIndex,
+            bandLabel: band.properties.label,
+            minMinutes: band.properties.minMinutes,
+            maxMinutes: band.properties.maxMinutes,
+            isNew: false,
+            isPriceDrop: false,
+            isGone: false,
+            savedGroup,
+            savedNote: saved?.note || undefined,
+          });
+          break;
+        }
+      } catch {
+        // Ignore malformed geometry
+      }
+    }
+  }
+
+  return matched;
 }

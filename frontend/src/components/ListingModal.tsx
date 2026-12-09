@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
+  BedDouble,
   Calendar,
   CheckCircle2,
   ChevronLeft,
@@ -10,12 +11,21 @@ import {
   Loader2,
   MapPin,
   Navigation,
+  Star,
   TrainFront,
+  Trash2,
   X,
 } from 'lucide-react';
 import { fetchListingDetails } from '../services/apiClient';
-import type { ListingDetails, ListingGroup, ListingSpecPair } from '../services/apiClient';
+import type {
+  ListingDetails,
+  ListingGroup,
+  ListingSpecPair,
+  StayFilters,
+} from '../services/apiClient';
 import { BAND_PALETTE } from '../utils/isochroneBands';
+import { buildListingLiveLinks, countTripNights } from '../utils/deeplinks';
+import { getListingPrice, parseListingAttributes } from '../utils/listingFilter';
 import type { MatchedListing } from '../utils/listingFilter';
 
 interface SpecSection {
@@ -117,8 +127,12 @@ interface ListingModalProps {
   destinationName: string;
   isSignedIn: boolean;
   groups: ListingGroup[];
+  stayFilters?: StayFilters;
+  bookingAffiliateId?: string;
+  airbnbAttribution?: string;
   onSaveToGroup: (listingId: string, groupId: string, note: string) => void;
   onUnsave: (listingId: string) => void;
+  onDeleteClip?: (listingId: string) => void;
   onRequestAuth: (reason?: string) => void;
   onClose: () => void;
   onInspectNearestStation?: (stationName: string) => void;
@@ -129,8 +143,12 @@ export function ListingModal({
   destinationName,
   isSignedIn,
   groups,
+  stayFilters,
+  bookingAffiliateId,
+  airbnbAttribution,
   onSaveToGroup,
   onUnsave,
+  onDeleteClip,
   onRequestAuth,
   onClose,
   onInspectNearestStation,
@@ -168,7 +186,7 @@ export function ListingModal({
 
   // Fetch full native photo gallery, untruncated description, and specs when opened
   useEffect(() => {
-    if (!matchedId || matchedSource === 'sample') return;
+    if (!matchedId || matchedSource !== 'spareroom') return;
     const controller = new AbortController();
     setLoadingDetails(true);
     fetchListingDetails(matchedId, controller.signal)
@@ -236,17 +254,35 @@ export function ListingModal({
   const bandColor = matched
     ? BAND_PALETTE[matched.bandIndex % BAND_PALETTE.length]
     : BAND_PALETTE[0];
+  const isShortStay =
+    listing?.category === 'short_stay' || listing?.priceUnit === 'per_night';
+  const displayPrice = listing ? getListingPrice(listing) : 0;
+  const attrs = listing ? parseListingAttributes(listing) : {};
+  const tripNights =
+    stayFilters && isShortStay
+      ? countTripNights(stayFilters.checkIn, stayFilters.checkOut)
+      : 1;
+  const liveLinks =
+    listing && isShortStay && stayFilters
+      ? buildListingLiveLinks(listing, stayFilters, bookingAffiliateId)
+      : [];
 
   const sourceLabel =
     listing?.source === 'spareroom'
       ? 'SpareRoom'
-      : listing?.source === 'rightmove'
-        ? 'Rightmove'
-        : listing?.source === 'zoopla'
-          ? 'Zoopla'
-          : listing?.source === 'sample'
-            ? 'Sample Data'
-            : 'Listing';
+      : listing?.source === 'inside_airbnb'
+        ? 'Airbnb'
+        : listing?.source === 'nuitee'
+          ? 'Hotel'
+          : listing?.source === 'clip'
+            ? 'My Clip'
+            : listing?.source === 'rightmove'
+              ? 'Rightmove'
+              : listing?.source === 'zoopla'
+                ? 'Zoopla'
+                : listing?.source === 'sample'
+                  ? 'Sample Data'
+                  : 'Listing';
 
   const liveBillsSpec = details?.specs
     .find((s) => s.key.toLowerCase().includes('bills included'))
@@ -286,8 +322,12 @@ export function ListingModal({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-700">
-                  <Home className="h-3 w-3 text-slate-500" aria-hidden="true" />
-                  {listing.roomType}
+                  {isShortStay ? (
+                    <BedDouble className="h-3 w-3 text-indigo-600" aria-hidden="true" />
+                  ) : (
+                    <Home className="h-3 w-3 text-slate-500" aria-hidden="true" />
+                  )}
+                  {listing.roomType || (isShortStay ? 'Stay' : 'Room')}
                 </span>
                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
                   {sourceLabel}
@@ -356,15 +396,61 @@ export function ListingModal({
           {/* Dedicated Inner Scrollable Body */}
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {/* Price banner */}
-          <div className="flex items-center justify-between gap-3 bg-slate-50/90 px-5 py-3">
-            <div className="flex items-baseline gap-1.5">
-              <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-900">
-                £{listing.pricePcm.toLocaleString()}
-              </span>
-              <span className="text-xs font-medium text-slate-500">pcm</span>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50/90 px-5 py-3">
+            {isShortStay ? (
+              displayPrice > 0 ? (
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <div className="flex items-baseline gap-1">
+                    <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-900">
+                      £{displayPrice.toLocaleString()}
+                    </span>
+                    <span className="text-xs font-medium text-slate-500">/ night</span>
+                  </div>
+                  {tripNights > 1 && (
+                    <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-800">
+                      ≈ £{(displayPrice * tripNights).toLocaleString()} for {tripNights} nights
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-baseline gap-2">
+                  <span className="text-base font-bold text-indigo-900">
+                    Live price on click
+                  </span>
+                  <span className="text-xs text-slate-500">
+                    Use Google Hotels or Booking.com below for exact dates
+                  </span>
+                </div>
+              )
+            ) : (
+              <div className="flex items-baseline gap-1.5">
+                <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-900">
+                  £{displayPrice.toLocaleString()}
+                </span>
+                <span className="text-xs font-medium text-slate-500">pcm</span>
+              </div>
+            )}
 
-            {billsState === 'yes' ? (
+            {isShortStay ? (
+              <div className="flex items-center gap-1.5">
+                {listing.starRating ? (
+                  <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-800">
+                    {listing.starRating}-star hotel
+                  </span>
+                ) : null}
+                {listing.rating ? (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900">
+                    <Star className="h-3 w-3 fill-amber-400 text-amber-500" aria-hidden="true" />
+                    {listing.rating.toFixed(2)}
+                    {listing.reviewCount ? (
+                      <span className="font-normal text-amber-800/80">
+                        ({listing.reviewCount.toLocaleString()})
+                      </span>
+                    ) : null}
+                  </span>
+                ) : null}
+              </div>
+            ) : billsState === 'yes' ? (
               <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                 Bills included
@@ -526,6 +612,26 @@ export function ListingModal({
 
             {/* Quick attribute tags */}
             <div className="flex flex-wrap gap-1.5">
+              {Boolean(attrs.superhost) && (
+                <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-800">
+                  Superhost
+                </span>
+              )}
+              {typeof attrs.accommodates === 'number' && attrs.accommodates > 0 && (
+                <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-800">
+                  Sleeps up to {attrs.accommodates}
+                </span>
+              )}
+              {typeof attrs.chain_name === 'string' && attrs.chain_name && (
+                <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-800">
+                  {attrs.chain_name}
+                </span>
+              )}
+              {listing.minNights ? (
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                  Min {listing.minNights} {listing.minNights === 1 ? 'night' : 'nights'}
+                </span>
+              ) : null}
               {listing.roomsInProperty ? (
                 <span className="rounded-md bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-900">
                   {listing.roomsInProperty}-room property
@@ -618,6 +724,23 @@ export function ListingModal({
                   This is a starter sample pin. Click <strong>Sync Radius</strong> or <strong>Sync London</strong> in the SpareRoom Filters panel to fetch real individual SpareRoom listings with full photo galleries and direct advert URLs.
                 </p>
               )}
+              {listing.source === 'inside_airbnb' && (
+                <p className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600">
+                  Typical nightly rate from{' '}
+                  <a
+                    href="https://insideairbnb.com/london/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-slate-800 underline"
+                  >
+                    {airbnbAttribution || 'Inside Airbnb (CC BY 4.0)'}
+                  </a>
+                  {typeof attrs.snapshot_date === 'string' && attrs.snapshot_date
+                    ? ` · Snapshot ${attrs.snapshot_date}`
+                    : ''}
+                  . Click below to verify live availability for your dates.
+                </p>
+              )}
             </div>
 
             {/* Grouped SpareRoom Specs Sections */}
@@ -657,19 +780,49 @@ export function ListingModal({
 
           {/* Pinned Footer actions */}
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 bg-slate-50/90 px-5 py-3.5">
-            {listing.url ? (
-              <a
-                href={listing.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-teal-700"
-              >
-                Open on {sourceLabel}
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              </a>
-            ) : (
-              <span className="text-xs text-slate-400">No external URL in listing</span>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {isShortStay && liveLinks.length > 0 ? (
+                liveLinks.map((link) => (
+                  <a
+                    key={link.provider}
+                    href={link.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={link.ariaLabel}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-xs transition focus-visible:outline-2 focus-visible:outline-indigo-600 ${link.accentClass}`}
+                  >
+                    {link.label}
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                ))
+              ) : listing.url ? (
+                <a
+                  href={listing.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-teal-700"
+                >
+                  Open on {sourceLabel}
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+              ) : (
+                <span className="text-xs text-slate-400">No external URL in listing</span>
+              )}
+
+              {listing.source === 'clip' && onDeleteClip && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDeleteClip(listing.id);
+                    dialogRef.current?.close();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-red-600"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Remove clip
+                </button>
+              )}
+            </div>
 
             <form method="dialog">
               <button

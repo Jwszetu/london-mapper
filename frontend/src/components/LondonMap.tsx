@@ -9,6 +9,7 @@ import type { PickingInfo } from '@deck.gl/core';
 import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
 import { BAND_PALETTE } from '../utils/isochroneBands';
 import type { MatchedListing } from '../utils/listingFilter';
+import { getListingPrice } from '../utils/listingFilter';
 import type { PostcodeFreshness } from '../services/apiClient';
 import type {
   IsochroneBandProperties,
@@ -522,6 +523,23 @@ export function LondonMap({
             const bandColor = BAND_PALETTE[m.bandIndex % BAND_PALETTE.length];
             const active = isHovered || isSelected;
             const groupColor = m.savedGroup?.color;
+            const isShortStay =
+              m.listing.category === 'short_stay' || m.listing.priceUnit === 'per_night';
+            const price = getListingPrice(m.listing);
+            const isUnpricedHotel = isShortStay && price === 0;
+            const sourceTag =
+              m.listing.source === 'inside_airbnb'
+                ? 'Airbnb'
+                : m.listing.source === 'nuitee'
+                  ? 'Hotel'
+                  : m.listing.source === 'clip'
+                    ? 'My Clip'
+                    : null;
+            const pinAriaPrice = isUnpricedHotel
+              ? `${m.listing.starRating ? `${m.listing.starRating}-star ` : ''}hotel, live price on click`
+              : isShortStay
+                ? `£${price} per night`
+                : `£${price} per month`;
 
             return (
               <Marker
@@ -535,14 +553,29 @@ export function LondonMap({
                   {/* Hover preview card (Airbnb / Booking.com style) */}
                   {isHovered && (
                     <div className="pointer-events-none absolute bottom-full left-1/2 z-40 mb-2 w-64 -translate-x-1/2 rounded-xl border border-slate-200/90 bg-white/98 p-3 text-left shadow-xl backdrop-blur-sm">
-                      {m.savedGroup && (
-                        <div className="mb-1.5 flex items-center gap-1.5">
-                          <span
-                            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
-                            style={{ backgroundColor: m.savedGroup.color }}
-                          >
-                            ♥ {m.savedGroup.name}
-                          </span>
+                      {(m.savedGroup || sourceTag) && (
+                        <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                          {sourceTag && (
+                            <span
+                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                m.listing.source === 'inside_airbnb'
+                                  ? 'bg-rose-50 text-rose-700'
+                                  : m.listing.source === 'nuitee'
+                                    ? 'bg-indigo-50 text-indigo-700'
+                                    : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {sourceTag}
+                            </span>
+                          )}
+                          {m.savedGroup && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
+                              style={{ backgroundColor: m.savedGroup.color }}
+                            >
+                              ♥ {m.savedGroup.name}
+                            </span>
+                          )}
                           {m.savedNote && (
                             <span className="truncate text-[10px] italic text-slate-500">
                               {m.savedNote}
@@ -551,12 +584,21 @@ export function LondonMap({
                         </div>
                       )}
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-sm font-extrabold tabular-nums text-slate-900">
-                          £{m.listing.pricePcm.toLocaleString()}
-                          <span className="ml-0.5 font-sans text-[10px] font-medium text-slate-500">
-                            /mo
+                        {isUnpricedHotel ? (
+                          <span className="text-xs font-extrabold text-indigo-700">
+                            {m.listing.starRating ? `${m.listing.starRating}★ Hotel` : 'Hotel'}
+                            <span className="ml-1 font-normal text-[10px] text-slate-500">
+                              · live price
+                            </span>
                           </span>
-                        </span>
+                        ) : (
+                          <span className="font-mono text-sm font-extrabold tabular-nums text-slate-900">
+                            £{price.toLocaleString()}
+                            <span className="ml-0.5 font-sans text-[10px] font-medium text-slate-500">
+                              {isShortStay ? '/nt' : '/mo'}
+                            </span>
+                          </span>
+                        )}
                         <span
                           className="rounded-full border px-1.5 py-0.5 text-[10px] font-semibold text-slate-800"
                           style={{
@@ -571,16 +613,24 @@ export function LondonMap({
                         {m.listing.title}
                       </div>
                       <div className="mt-0.5 text-[10px] font-medium text-slate-500">
-                        {[
-                          m.listing.roomType,
-                          m.listing.roomsInProperty ? `${m.listing.roomsInProperty} rooms` : '',
-                          m.listing.numFlatmates ? `${m.listing.numFlatmates} mates` : '',
-                          m.listing.area,
-                          m.listing.postcode,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                        {m.listing.billsIncluded ? ' · Bills incl.' : ''}
+                        {isShortStay
+                          ? [
+                              m.listing.roomType,
+                              m.listing.rating ? `★ ${m.listing.rating.toFixed(1)}` : '',
+                              m.listing.area,
+                              m.listing.postcode,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')
+                          : [
+                              m.listing.roomType,
+                              m.listing.roomsInProperty ? `${m.listing.roomsInProperty} rooms` : '',
+                              m.listing.numFlatmates ? `${m.listing.numFlatmates} mates` : '',
+                              m.listing.area,
+                              m.listing.postcode,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') + (m.listing.billsIncluded ? ' · Bills incl.' : '')}
                       </div>
                       {m.listing.description && (
                         <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-slate-600">
@@ -588,7 +638,7 @@ export function LondonMap({
                         </p>
                       )}
                       <div className="mt-1.5 text-[10px] font-semibold text-teal-700">
-                        Click pin to view listing
+                        Click pin to view {isShortStay ? 'stay & live links' : 'listing'}
                       </div>
                     </div>
                   )}
@@ -596,7 +646,7 @@ export function LondonMap({
                   {/* Price pill pin (colored by saved group when shortlisted/favourited) */}
                   <button
                     type="button"
-                    aria-label={`${m.listing.title}, £${m.listing.pricePcm} per month, ${m.bandLabel}${m.savedGroup ? `, saved in ${m.savedGroup.name}` : ''}`}
+                    aria-label={`${m.listing.title}, ${pinAriaPrice}, ${m.bandLabel}${m.savedGroup ? `, saved in ${m.savedGroup.name}` : ''}`}
                     onMouseEnter={() => setHoveredListingId(m.listing.id)}
                     onMouseLeave={() => setHoveredListingId((prev) => (prev === m.listing.id ? null : prev))}
                     onFocus={() => setHoveredListingId(m.listing.id)}
@@ -623,7 +673,9 @@ export function LondonMap({
                             : 'hover:scale-105'
                           : active
                             ? 'scale-110 border-slate-900 bg-slate-900 text-white'
-                            : 'border-slate-300/90 bg-white text-slate-900 hover:scale-105 hover:border-slate-900'
+                            : isUnpricedHotel
+                              ? 'border-indigo-300 bg-indigo-50/95 text-indigo-900 hover:scale-105 hover:border-indigo-700'
+                              : 'border-slate-300/90 bg-white text-slate-900 hover:scale-105 hover:border-slate-900'
                     }`}
                   >
                     {groupColor && !m.isGone ? (
@@ -637,7 +689,18 @@ export function LondonMap({
                         aria-hidden="true"
                       />
                     )}
-                    £{m.listing.pricePcm.toLocaleString()}
+                    {isUnpricedHotel ? (
+                      <span className="font-sans text-[10px] font-bold">
+                        Hotel{m.listing.starRating ? ` · ${m.listing.starRating}★` : ''}
+                      </span>
+                    ) : (
+                      <>
+                        £{price.toLocaleString()}
+                        {isShortStay && (
+                          <span className="font-sans text-[9px] font-semibold opacity-75">/nt</span>
+                        )}
+                      </>
+                    )}
                     {m.isPriceDrop && !m.isGone && (
                       <span
                         className={`text-[10px] font-bold ${groupColor ? 'text-white' : 'text-emerald-600'}`}

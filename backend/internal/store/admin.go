@@ -125,6 +125,9 @@ ORDER BY created_at DESC
 		inv.Revoked = revoked != 0
 		out = append(out, inv)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -210,6 +213,9 @@ ORDER BY created_at DESC
 			return nil, err
 		}
 		out = append(out, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -408,6 +414,9 @@ ORDER BY last_synced_at DESC
 		}
 		out = append(out, r)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -438,6 +447,9 @@ GROUP BY UPPER(TRIM(postcode))
 		if pc != "" {
 			out[pc] = [2]float64{lat, lon}
 		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

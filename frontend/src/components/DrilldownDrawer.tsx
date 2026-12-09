@@ -1,11 +1,20 @@
 import { useId, useState } from 'react';
-import { Footprints, Loader2, Sparkles, Star, TrainFront, X } from 'lucide-react';
-import type { DrilldownResult } from '../services/apiClient';
+import { ExternalLink, Footprints, Loader2, Sparkles, Star, TrainFront, X } from 'lucide-react';
+import type { DrilldownResult, ListingCategory, StayFilters } from '../services/apiClient';
 import type { Station } from '../types/transit';
+import {
+  buildRentalDeepLinks,
+  buildShortStayDeepLinks,
+  cleanStationPlaceName,
+} from '../utils/deeplinks';
 
 interface DrilldownDrawerProps {
   station: Station;
   destination: Station;
+  mode: ListingCategory;
+  stayFilters: StayFilters;
+  maxRentPcm?: number;
+  bookingAffiliateId?: string;
   commuteDirection: 'Arriving' | 'Departing';
   commuteTime: string;
   dayType: 'weekday' | 'weekend';
@@ -22,6 +31,10 @@ interface DrilldownDrawerProps {
 export function DrilldownDrawer({
   station,
   destination,
+  mode,
+  stayFilters,
+  maxRentPcm,
+  bookingAffiliateId,
   commuteDirection,
   commuteTime,
   dayType,
@@ -36,6 +49,23 @@ export function DrilldownDrawer({
 }: DrilldownDrawerProps) {
   const addressId = useId();
   const [officeAddress, setOfficeAddress] = useState('');
+  const cleanName = cleanStationPlaceName(station.name);
+  const deepLinks =
+    mode === 'short_stay'
+      ? buildShortStayDeepLinks({
+          placeName: station.name,
+          lat: station.lat,
+          lon: station.lon,
+          checkIn: stayFilters.checkIn,
+          checkOut: stayFilters.checkOut,
+          guests: stayFilters.guests,
+          maxPricePerNight: stayFilters.maxPrice,
+          bookingAffiliateId,
+        })
+      : buildRentalDeepLinks({
+          placeName: station.name,
+          maxRentPcm,
+        });
 
   return (
     <aside
@@ -192,6 +222,36 @@ export function DrilldownDrawer({
             </ol>
           </div>
         )}
+
+        {/* Catchment Deep-Link Launcher (both Short Stays and Rentals) */}
+        <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 p-3">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+            {mode === 'short_stay'
+              ? `Search live stays near ${cleanName}`
+              : `Search rentals near ${cleanName}`}
+          </div>
+          {mode === 'short_stay' && (
+            <p className="mt-0.5 text-[10px] text-slate-500">
+              Pre-filled for {stayFilters.checkIn} → {stayFilters.checkOut} · {stayFilters.guests}{' '}
+              {stayFilters.guests === 1 ? 'guest' : 'guests'}
+            </p>
+          )}
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {deepLinks.map((link) => (
+              <a
+                key={link.provider}
+                href={link.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={link.ariaLabel}
+                className={`inline-flex min-h-7 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-2 focus-visible:outline-teal-700 ${link.accentClass}`}
+              >
+                {link.label}
+                <ExternalLink className="h-3 w-3 opacity-75" aria-hidden="true" />
+              </a>
+            ))}
+          </div>
+        </div>
       </div>
     </aside>
   );

@@ -178,3 +178,89 @@ func TestDevModeScrapersDisabledAndMultiSourceEndpoints(t *testing.T) {
 		t.Fatalf("unexpected deterministic mock live rates: %+v vs %+v (err=%v)", rates1, rates2, err)
 	}
 }
+
+func TestUserClipsLifecycleAndPrivacy(t *testing.T) {
+	handler := newTestServer(t, config.Config{
+		AppEnv:         "dev",
+		EnableScrapers: false,
+	})
+
+	// Register Alice and Bob
+	reg := func(email string) []*http.Cookie {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/register", bytes.NewBufferString(`{"email":"`+email+`","password":"password123"}`))
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("register %s failed: %d (%s)", email, rec.Code, rec.Body.String())
+		}
+		return rec.Result().Cookies()
+	}
+	alice := reg("alice@example.com")
+	bob := reg("bob@example.com")
+
+	// Reject javascript: URL
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/user/clips", bytes.NewBufferString(`{"title":"Bad","url":"javascript:alert(1)","lat":51.5,"lon":0.0}`))
+	for _, c := range alice {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid URL scheme, got %d", rec.Code)
+	}
+
+	// Alice creates a short_stay clip
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/user/clips", bytes.NewBufferString(`{"category":"short_stay","stayType":"hotel","title":"Booking.com O2 Find","url":"https://www.booking.com/hotel/gb/example.html","priceAmount":128,"area":"Greenwich","lat":51.499,"lon":0.005}`))
+	for _, c := range alice {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating clip, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		Listing store.Listing `json:"listing"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	if created.Listing.ID == "" || created.Listing.Source != "clip" || created.Listing.PriceAmount != 128 {
+		t.Fatalf("unexpected created clip: %+v", created.Listing)
+	}
+
+	// Bob cannot see Alice's clip in GET /api/listings?category=short_stay&sources=clip
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/listings?category=short_stay&sources=clip", nil)
+	for _, c := range bob {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
+	var bobList struct {
+		Listings []store.Listing `json:"listings"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &bobList)
+	if len(bobList.Listings) != 0 {
+		t.Fatalf("Bob should not see Alice's clip, got %+v", bobList.Listings)
+	}
+
+	// Bob cannot delete Alice's clip
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodDelete, "/api/user/clips/"+created.Listing.ID, nil)
+	for _, c := range bob {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 when Bob tries to delete Alice's clip, got %d", rec.Code)
+	}
+
+	// Alice deletes her own clip
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodDelete, "/api/user/clips/"+created.Listing.ID, nil)
+	for _, c := range alice {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 when Alice deletes her clip, got %d (%s)", rec.Code, rec.Body.String())
+	}
+}

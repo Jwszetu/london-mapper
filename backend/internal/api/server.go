@@ -2,11 +2,14 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -121,6 +124,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/shortlist/{stationId}", s.handleDeleteShortlist)
 	mux.HandleFunc("GET /api/listings", s.handleListListings)
 	mux.HandleFunc("GET /api/providers/status", s.handleProvidersStatus)
+	mux.HandleFunc("POST /api/user/clips", s.handleCreateUserClip)
+	mux.HandleFunc("DELETE /api/user/clips/{id}", s.handleDeleteUserClip)
 	mux.HandleFunc("GET /api/listings/freshness", s.handleListingsFreshness)
 	mux.HandleFunc("GET /api/listings/{id}/details", s.handleListingDetails)
 	mux.HandleFunc("POST /api/listings/{id}/save", s.handleSaveListing)
@@ -904,6 +909,184 @@ func (s *Server) handleUnsaveListing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.handleListListingGroups(w, r)
+}
+
+type createUserClipPayload struct {
+	Category    string  `json:"category"`
+	StayType    string  `json:"stayType"`
+	Title       string  `json:"title"`
+	Description string  `json:"description"`
+	URL         string  `json:"url"`
+	PriceAmount int     `json:"priceAmount"`
+	PriceUnit   string  `json:"priceUnit"`
+	Area        string  `json:"area"`
+	Postcode    string  `json:"postcode"`
+	Lat         float64 `json:"lat"`
+	Lon         float64 `json:"lon"`
+	GroupID     string  `json:"groupId"`
+	Note        string  `json:"note"`
+}
+
+func (s *Server) handleCreateUserClip(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body createUserClipPayload
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+
+	category := strings.TrimSpace(body.Category)
+	if category == "" {
+		category = "short_stay"
+	}
+	if category != "rental" && category != "short_stay" {
+		writeError(w, http.StatusBadRequest, "category must be rental or short_stay")
+		return
+	}
+
+	rawURL := strings.TrimSpace(body.URL)
+	if rawURL != "" {
+		parsed, err := url.Parse(rawURL)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			writeError(w, http.StatusBadRequest, "url must be a valid http(s) URL")
+			return
+		}
+	}
+
+	title := strings.TrimSpace(body.Title)
+	if title == "" {
+		if rawURL != "" {
+			if parsed, err := url.Parse(rawURL); err == nil && parsed.Host != "" {
+				title = "Saved stay (" + strings.TrimPrefix(parsed.Host, "www.") + ")"
+			}
+		}
+	}
+	if title == "" {
+		writeError(w, http.StatusBadRequest, "title is required")
+		return
+	}
+
+	lat, lon := body.Lat, body.Lon
+	area := strings.TrimSpace(body.Area)
+	postcode := strings.ToUpper(strings.TrimSpace(body.Postcode))
+	if lat == 0 && lon == 0 {
+		geoQuery := postcode
+		if geoQuery == "" {
+			geoQuery = area
+		}
+		if geoQuery == "" {
+			writeError(w, http.StatusBadRequest, "provide a London postcode, area, or lat/lon coordinates")
+			return
+		}
+		geoCtx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		results, err := s.geocoder.Search(geoCtx, geoQuery, 1)
+		cancel()
+		if err != nil || len(results) == 0 {
+			writeError(w, http.StatusBadRequest, "could not locate that postcode or area in London — try a full postcode like SE10 0DX")
+			return
+		}
+		lat = results[0].Lat
+		lon = results[0].Lon
+		if postcode == "" && results[0].Postcode != "" {
+			postcode = results[0].Postcode
+		}
+		if area == "" {
+			area = results[0].Label
+		}
+	}
+
+	priceUnit := strings.TrimSpace(body.PriceUnit)
+	if priceUnit == "" {
+		if category == "rental" {
+			priceUnit = "pcm"
+		} else {
+			priceUnit = "per_night"
+		}
+	}
+	stayType := strings.TrimSpace(body.StayType)
+	if stayType == "" {
+		if category == "rental" {
+			stayType = "room"
+		} else {
+			stayType = "entire_place"
+		}
+	}
+	roomType := stayType
+	switch stayType {
+	case "hotel":
+		roomType = "Hotel"
+	case "entire_place":
+		roomType = "Entire place"
+	case "private_room":
+		roomType = "Private room"
+	case "hostel":
+		roomType = "Hostel"
+	case "room":
+		roomType = "Double room"
+	}
+
+	var rnd [6]byte
+	_, _ = rand.Read(rnd[:])
+	clipID := "clip-" + hex.EncodeToString(rnd[:])
+
+	listing := store.Listing{
+		ID:          clipID,
+		Source:      "clip",
+		Category:    category,
+		StayType:    stayType,
+		Title:       title,
+		Description: strings.TrimSpace(body.Description),
+		PriceAmount: max(0, body.PriceAmount),
+		PriceUnit:   priceUnit,
+		Currency:    "GBP",
+		RoomType:    roomType,
+		Area:        area,
+		Postcode:    postcode,
+		Lat:         lat,
+		Lon:         lon,
+		URL:         rawURL,
+		Status:      "active",
+		OwnerUserID: u.ID,
+	}
+	if category == "rental" {
+		listing.PricePCM = listing.PriceAmount
+	}
+
+	if _, err := s.store.UpsertListings([]store.Listing{listing}); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if gid := strings.TrimSpace(body.GroupID); gid != "" {
+		_ = s.store.SaveUserListingToGroup(u.ID, clipID, gid, strings.TrimSpace(body.Note))
+	}
+
+	saved, _, _ := s.store.GetListingByIDForUser(clipID, u.ID)
+	writeJSON(w, http.StatusCreated, map[string]any{"listing": saved})
+}
+
+func (s *Server) handleDeleteUserClip(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "missing clip id")
+		return
+	}
+	deleted, err := s.store.DeleteUserClip(u.ID, id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !deleted {
+		writeError(w, http.StatusNotFound, "clip not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": id})
 }
 
 func (s *Server) handleStartLondonSync(w http.ResponseWriter, r *http.Request) {

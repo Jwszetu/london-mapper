@@ -446,6 +446,9 @@ func (s *Store) getUsageSummaryTx(tx *sql.Tx, month string, monthlyLimit int) (U
 		bySKU[sku] = cnt
 		total += cnt
 	}
+	if err := rows.Err(); err != nil {
+		return UsageSummary{}, err
+	}
 	rem := monthlyLimit - total
 	if rem < 0 {
 		rem = 0
@@ -473,6 +476,9 @@ func (s *Store) ListShortlist() ([]ShortlistItem, error) {
 			return nil, err
 		}
 		items = append(items, it)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return items, nil
 }
@@ -701,6 +707,9 @@ func (s *Store) QueryListings(q ListingQuery) ([]Listing, error) {
 			return nil, err
 		}
 		items = append(items, it)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return items, nil
 }
@@ -979,6 +988,9 @@ func (s *Store) ExistingListingIDs() (map[string]bool, error) {
 		}
 		ids[id] = true
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return ids, nil
 }
 
@@ -1002,6 +1014,9 @@ func (s *Store) ListListingGroups() ([]ListingGroup, error) {
 			return nil, err
 		}
 		out = append(out, g)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -1047,6 +1062,9 @@ func (s *Store) ListSavedListings() ([]SavedListing, error) {
 			return nil, err
 		}
 		out = append(out, it)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

@@ -297,6 +297,9 @@ ORDER BY updated_at DESC, name ASC
 		f.SpareRoomJSON = json.RawMessage(srStr)
 		out = append(out, f)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -386,6 +389,9 @@ ORDER BY created_at ASC, name ASC
 		}
 		out = append(out, g)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -450,6 +456,9 @@ ORDER BY created_at DESC
 			return nil, err
 		}
 		out = append(out, it)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

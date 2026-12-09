@@ -60,6 +60,9 @@ ORDER BY category ASC, provider ASC
 		}
 		out = append(out, st)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -87,6 +90,7 @@ GROUP BY category
 			counts[cat] = cnt
 		}
 	}
+	_ = rows.Err()
 	return counts
 }
 
@@ -111,6 +115,7 @@ GROUP BY source
 			counts[src] = cnt
 		}
 	}
+	_ = rows.Err()
 	return counts
 }
 
@@ -118,4 +123,29 @@ GROUP BY source
 func (s *Store) ClearListingsBySource(source string) error {
 	_, err := s.db.Exec(`DELETE FROM listings WHERE source = ? AND owner_user_id = ''`, source)
 	return err
+}
+
+// DeleteUserClip removes a private user-owned clip and any saved-group link for that user.
+func (s *Store) DeleteUserClip(userID, listingID string) (bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.Exec(`DELETE FROM listings WHERE id = ? AND owner_user_id = ?`, listingID, userID)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return false, nil
+	}
+	if _, err := tx.Exec(`DELETE FROM user_saved_listings WHERE user_id = ? AND listing_id = ?`, userID, listingID); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }

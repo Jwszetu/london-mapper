@@ -18,8 +18,10 @@ import { computeReverseReachability } from './services/dummyRouter';
 import {
   addShortlist,
   createListingGroup,
+  createUserClip,
   deleteListingGroup,
   deleteSavedFilter,
+  deleteUserClip,
   fetchActiveFilterState,
   fetchAuthStatus,
   fetchIsochrone,
@@ -27,6 +29,7 @@ import {
   fetchListings,
   fetchListingsFreshness,
   fetchNetwork,
+  fetchProvidersStatus,
   fetchSavedFilters,
   fetchShortlist,
   fetchSyncStatus,
@@ -44,21 +47,30 @@ import {
 } from './services/apiClient';
 import type {
   AuthUser,
+  CreateUserClipParams,
   DrilldownResult,
   GeocodeResult,
   Listing,
+  ListingCategory,
   ListingGroup,
   MapperFilterState,
   PostcodeFreshness,
+  ProviderStatusPayload,
   SavedFilterPreset,
   SavedListing,
   ShortlistItem,
   SpareRoomFilters,
+  StayFilters,
   SyncJobStatus,
   UsagePayload,
 } from './services/apiClient';
 import { dissolveDisjointBands } from './utils/isochroneBands';
-import { extractReachableStationAnchors, filterListingsInBands } from './utils/listingFilter';
+import { createDefaultStayFilters } from './utils/deeplinks';
+import {
+  extractReachableStationAnchors,
+  filterListingsInBands,
+  filterStaysInBands,
+} from './utils/listingFilter';
 import type { MatchedListing } from './utils/listingFilter';
 import { StationAutocomplete } from './components/StationAutocomplete';
 import { TimeSlider } from './components/TimeSlider';
@@ -68,7 +80,9 @@ import { DrilldownDrawer } from './components/DrilldownDrawer';
 import { MapLegend } from './components/MapLegend';
 import { SettingsPopover } from './components/SettingsPopover';
 import { CommuteTimeControl } from './components/CommuteTimeControl';
+import { ModePillbox } from './components/ModePillbox';
 import { SpareRoomFiltersPanel } from './components/SpareRoomFiltersPanel';
+import { StayFiltersPanel } from './components/StayFiltersPanel';
 import { ListingModal } from './components/ListingModal';
 import { AuthModal } from './components/AuthModal';
 import { UserProfileMenu } from './components/UserProfileMenu';
@@ -158,14 +172,18 @@ export default function App() {
   const [drilldownError, setDrilldownError] = useState<string | null>(null);
   const [drilldownResult, setDrilldownResult] = useState<DrilldownResult | null>(null);
 
-  // Stage 3: Rental listings, saved groups & background sync state
+  // Stage 3 / Multi-source: Rentals + Short Stays, saved groups & background sync state
+  const [mode, setMode] = useState<ListingCategory>('rental');
   const [listings, setListings] = useState<Listing[]>([]);
+  const [stayListings, setStayListings] = useState<Listing[]>([]);
+  const [providerStatus, setProviderStatus] = useState<ProviderStatusPayload | null>(null);
   const [listingGroups, setListingGroups] = useState<ListingGroup[]>([]);
   const [savedListings, setSavedListings] = useState<SavedListing[]>([]);
   const [showListings, setShowListings] = useState<boolean>(true);
   const [showFreshness, setShowFreshness] = useState<boolean>(false);
   const [freshnessPostcodes, setFreshnessPostcodes] = useState<PostcodeFreshness[]>([]);
   const [spareRoomFilters, setSpareRoomFilters] = useState<SpareRoomFilters>({});
+  const [stayFilters, setStayFilters] = useState<StayFilters>(createDefaultStayFilters);
   const [selectedListingId, setSelectedListingId] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncJobStatus | null>(null);
 
@@ -204,17 +222,21 @@ export default function App() {
     async (user: AuthUser, availableStations?: Station[], signal?: AbortSignal) => {
       hydratedUserIdRef.current = null;
       setCurrentUser(user);
-      const [groupsRes, presets, active, loadedListings, sync] = await Promise.all([
+      const [groupsRes, presets, active, loadedListings, loadedStays, sync] = await Promise.all([
         fetchListingGroups(signal).catch(() => ({ groups: [], saved: [] })),
         fetchSavedFilters(signal).catch(() => []),
         fetchActiveFilterState(signal).catch(() => null),
         fetchListings(false, signal).catch(() => []),
+        fetchListings({ category: 'short_stay', includeUnpriced: true, limit: 2000 }, signal).catch(
+          () => []
+        ),
         user.isAdmin || user.isOperator ? fetchSyncStatus(signal).catch(() => null) : Promise.resolve(null),
       ]);
       setListingGroups(groupsRes.groups);
       setSavedListings(groupsRes.saved);
       setSavedFilters(presets);
       setListings(loadedListings);
+      setStayListings(loadedStays);
       setSyncStatus(sync);
       if (active) {
         applyMapperFilter(active.mapper, availableStations);
@@ -242,6 +264,7 @@ export default function App() {
 
         fetchUsage(signal).then(setUsage).catch(() => {});
         fetchShortlist(signal).then(setShortlist).catch(() => {});
+        fetchProvidersStatus(signal).then(setProviderStatus).catch(() => {});
         fetchAuthStatus(signal)
           .then(({ user, inviteRequired: req }) => {
             setInviteRequired(req);
@@ -250,6 +273,7 @@ export default function App() {
             } else {
               setCurrentUser(null);
               setListings([]);
+              setStayListings([]);
               setSyncStatus(null);
               setListingGroups([]);
               setSavedListings([]);
@@ -371,17 +395,75 @@ export default function App() {
     [savedListings]
   );
 
-  const matchedListings = useMemo(
-    () =>
-      filterListingsInBands(
-        listings,
+  const airbnbProvider = useMemo(
+    () => providerStatus?.providers.find((p) => p.name === 'inside_airbnb'),
+    [providerStatus]
+  );
+
+  const matchedListings = useMemo(() => {
+    if (mode === 'short_stay') {
+      return filterStaysInBands(
+        stayListings,
         visibleBands,
-        spareRoomFilters,
+        stayFilters,
         savedByListingId,
         groupById
-      ),
-    [listings, visibleBands, spareRoomFilters, savedByListingId, groupById]
-  );
+      );
+    }
+    return filterListingsInBands(
+      listings,
+      visibleBands,
+      spareRoomFilters,
+      savedByListingId,
+      groupById
+    );
+  }, [
+    mode,
+    listings,
+    stayListings,
+    visibleBands,
+    spareRoomFilters,
+    stayFilters,
+    savedByListingId,
+    groupById,
+  ]);
+
+  function handleChangeMode(next: ListingCategory) {
+    setMode(next);
+    setSelectedListingId(null);
+    if (next === 'short_stay') {
+      setShowFreshness(false);
+    }
+  }
+
+  async function handleCreateUserClip(params: CreateUserClipParams) {
+    const created = await createUserClip(params);
+    if (created.category === 'short_stay') {
+      setStayListings((prev) => [created, ...prev]);
+    } else {
+      setListings((prev) => [created, ...prev]);
+    }
+    if (params.groupId) {
+      const groupsRes = await fetchListingGroups().catch(() => null);
+      if (groupsRes) {
+        setListingGroups(groupsRes.groups);
+        setSavedListings(groupsRes.saved);
+      }
+    }
+    fetchProvidersStatus().then(setProviderStatus).catch(() => {});
+  }
+
+  async function handleDeleteUserClip(listingId: string) {
+    try {
+      await deleteUserClip(listingId);
+      setStayListings((prev) => prev.filter((it) => it.id !== listingId));
+      setListings((prev) => prev.filter((it) => it.id !== listingId));
+      setSavedListings((prev) => prev.filter((s) => s.listingId !== listingId));
+      if (selectedListingId === listingId) setSelectedListingId(null);
+    } catch {
+      // Ignore
+    }
+  }
 
   const selectedListing: MatchedListing | null = useMemo(() => {
     if (!selectedListingId) return null;
@@ -677,6 +759,7 @@ export default function App() {
     setListings([]);
     setShowFreshness(false);
     setFreshnessPostcodes([]);
+    setStayListings([]);
     setSelectedListingId(null);
     setSyncStatus(null);
     setListingGroups([]);
@@ -686,6 +769,11 @@ export default function App() {
     setActiveSpareRoomPresetId(null);
     setActiveCoupledPresetId(null);
     setSpareRoomFilters((prev) => ({
+      ...prev,
+      onlySaved: undefined,
+      selectedGroupId: undefined,
+    }));
+    setStayFilters((prev) => ({
       ...prev,
       onlySaved: undefined,
       selectedGroupId: undefined,
@@ -817,7 +905,7 @@ export default function App() {
           visibleBands={visibleBands}
           matchedListings={matchedListings}
           showListings={showListings}
-          showFreshness={showFreshness}
+          showFreshness={mode === 'rental' && showFreshness}
           freshnessPostcodes={freshnessPostcodes}
           selectedListingId={selectedListingId}
           hoveredStationId={hoveredStationId}
@@ -828,11 +916,18 @@ export default function App() {
         />
       </main>
 
-      {/* Left-Hand Floating HUD Stack: London Mapper + SpareRoom Filters */}
+      {/* Left-Hand Floating HUD Stack: Mode Pillbox + London Mapper + Active Mode Filters */}
       <aside
         aria-label="Search and filter controls"
         className="pointer-events-none absolute left-4 top-4 z-20 flex max-h-[calc(100vh-2rem)] w-[min(calc(100vw-2rem),22.5rem)] flex-col gap-2.5"
       >
+        <ModePillbox
+          mode={mode}
+          rentalCount={currentUser ? listings.length : providerStatus?.countsByCategory?.rental}
+          stayCount={currentUser ? stayListings.length : providerStatus?.countsByCategory?.short_stay}
+          onChangeMode={handleChangeMode}
+        />
+
         {/* Card 1: Collapsible London Mapper */}
         <section
           aria-label="London Mapper commute controls"
@@ -1074,34 +1169,58 @@ export default function App() {
           )}
         </section>
 
-        {/* Card 2: Separate Floating Collapsible SpareRoom Filters */}
-        <SpareRoomFiltersPanel
-          currentUser={currentUser}
-          filters={spareRoomFilters}
-          showListings={showListings}
-          showFreshness={showFreshness}
-          inRadiusCount={matchedListings.length}
-          totalCount={listings.length}
-          isBackendLive={dataSource !== 'dummy'}
-          groups={listingGroups}
-          savedListings={savedListings}
-          savedSpareRoomFilters={spareroomPresets}
-          activeSpareRoomPresetId={activeSpareRoomPresetId}
-          onChangeFilters={setSpareRoomFilters}
-          onResetFilters={() => {
-            setSpareRoomFilters({});
-            setActiveSpareRoomPresetId(null);
-            setActiveCoupledPresetId(null);
-          }}
-          onToggleShow={setShowListings}
-          onToggleFreshness={setShowFreshness}
-          onCreateGroup={handleCreateListingGroup}
-          onDeleteGroup={handleDeleteListingGroup}
-          onSaveSpareRoomPreset={handleSaveSpareRoomPreset}
-          onApplySpareRoomPreset={handleApplySpareRoomPreset}
-          onDeleteSpareRoomPreset={handleDeleteFilterPreset}
-          onRequestAuth={openAuthModal}
-        />
+        {/* Card 2: Active Mode Filters (Rentals vs Unified Short Stays) */}
+        {mode === 'rental' ? (
+          <SpareRoomFiltersPanel
+            currentUser={currentUser}
+            filters={spareRoomFilters}
+            showListings={showListings}
+            showFreshness={showFreshness}
+            inRadiusCount={matchedListings.length}
+            totalCount={listings.length}
+            isBackendLive={dataSource !== 'dummy'}
+            groups={listingGroups}
+            savedListings={savedListings}
+            savedSpareRoomFilters={spareroomPresets}
+            activeSpareRoomPresetId={activeSpareRoomPresetId}
+            onChangeFilters={setSpareRoomFilters}
+            onResetFilters={() => {
+              setSpareRoomFilters({});
+              setActiveSpareRoomPresetId(null);
+              setActiveCoupledPresetId(null);
+            }}
+            onToggleShow={setShowListings}
+            onToggleFreshness={setShowFreshness}
+            onCreateGroup={handleCreateListingGroup}
+            onDeleteGroup={handleDeleteListingGroup}
+            onSaveSpareRoomPreset={handleSaveSpareRoomPreset}
+            onApplySpareRoomPreset={handleApplySpareRoomPreset}
+            onDeleteSpareRoomPreset={handleDeleteFilterPreset}
+            onRequestAuth={openAuthModal}
+          />
+        ) : (
+          <StayFiltersPanel
+            currentUser={currentUser}
+            filters={stayFilters}
+            showListings={showListings}
+            inRadiusCount={matchedListings.length}
+            totalCount={stayListings.length}
+            destinationName={customDestination ? customDestination.label : isochrone.destination.name}
+            destinationLat={customDestination ? customDestination.lat : isochrone.destination.lat}
+            destinationLon={customDestination ? customDestination.lon : isochrone.destination.lon}
+            bookingAffiliateId={providerStatus?.bookingAffiliateId}
+            airbnbProvider={airbnbProvider}
+            groups={listingGroups}
+            savedListings={savedListings}
+            onChangeFilters={setStayFilters}
+            onResetFilters={() => setStayFilters(createDefaultStayFilters())}
+            onToggleShow={setShowListings}
+            onCreateGroup={handleCreateListingGroup}
+            onDeleteGroup={handleDeleteListingGroup}
+            onCreateClip={handleCreateUserClip}
+            onRequestAuth={openAuthModal}
+          />
+        )}
       </aside>
 
       {/* Map Travel Time Key */}
@@ -1162,6 +1281,10 @@ export default function App() {
         <DrilldownDrawer
           station={inspectedStation}
           destination={isochrone.destination}
+          mode={mode}
+          stayFilters={stayFilters}
+          maxRentPcm={spareRoomFilters.maxRentPcm}
+          bookingAffiliateId={providerStatus?.bookingAffiliateId}
           commuteDirection={commuteDirection}
           commuteTime={commuteTime}
           dayType={dayType}
@@ -1176,14 +1299,18 @@ export default function App() {
         />
       )}
 
-      {/* Stage 3: Rental Listing Detail Modal */}
+      {/* Listing / Short Stay Detail Modal */}
       <ListingModal
         matched={selectedListing}
         destinationName={isochrone.destination.name}
         isSignedIn={Boolean(currentUser)}
         groups={listingGroups}
+        stayFilters={stayFilters}
+        bookingAffiliateId={providerStatus?.bookingAffiliateId}
+        airbnbAttribution={airbnbProvider?.attribution}
         onSaveToGroup={handleSaveListingToGroup}
         onUnsave={handleUnsaveListing}
+        onDeleteClip={handleDeleteUserClip}
         onRequestAuth={openAuthModal}
         onClose={() => setSelectedListingId(null)}
         onInspectNearestStation={handleInspectNearestStationByName}

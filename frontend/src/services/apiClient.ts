@@ -146,13 +146,20 @@ export async function removeShortlist(stationId: string): Promise<ShortlistItem[
   return data.items ?? [];
 }
 
+export type ListingCategory = 'rental' | 'short_stay';
+
 export interface Listing {
   id: string;
   source: string;
+  category?: ListingCategory;
+  stayType?: string;
   title: string;
   description: string;
   pricePcm: number;
   prevPricePcm?: number;
+  priceAmount?: number;
+  priceUnit?: 'pcm' | 'per_week' | 'per_night' | string;
+  currency?: string;
   billsIncluded: boolean;
   roomType: string;
   area: string;
@@ -179,7 +186,67 @@ export interface Listing {
   genderPref?: string;
   roomsInProperty?: number;
   numFlatmates?: number;
+  rating?: number;
+  reviewCount?: number;
+  starRating?: number;
+  minNights?: number;
+  ownerUserId?: string;
+  attributesJson?: string;
   createdAt?: string;
+}
+
+export interface StayFilters {
+  checkIn: string; // YYYY-MM-DD
+  checkOut: string; // YYYY-MM-DD
+  guests: number;
+  sources: string[]; // e.g. ['inside_airbnb', 'nuitee', 'clip']
+  minPrice?: number;
+  maxPrice?: number;
+  includeUnpriced: boolean;
+  stayTypes: string[]; // e.g. ['hotel', 'entire_place', 'private_room', 'hostel']
+  minRating?: number;
+  minStars?: number;
+  superhostOnly?: boolean;
+  keyword?: string;
+  onlySaved?: boolean;
+  selectedGroupId?: string;
+}
+
+export interface ProviderSummary {
+  name: string;
+  category: ListingCategory;
+  enabled: boolean;
+  itemCount: number;
+  lastSyncedAt?: string;
+  snapshotDate?: string;
+  attribution?: string;
+  lastError?: string;
+}
+
+export interface ProviderStatusPayload {
+  appEnv: string;
+  scrapersEnabled: boolean;
+  liveRatesEnabled: boolean;
+  liveRatesMode: string;
+  bookingAffiliateId?: string;
+  countsByCategory: Record<string, number>;
+  providers: ProviderSummary[];
+}
+
+export interface CreateUserClipParams {
+  category: ListingCategory;
+  stayType?: string;
+  title: string;
+  description?: string;
+  url?: string;
+  priceAmount?: number;
+  priceUnit?: 'pcm' | 'per_night';
+  area?: string;
+  postcode?: string;
+  lat?: number;
+  lon?: number;
+  groupId?: string;
+  note?: string;
 }
 
 export interface ListingStats {
@@ -405,17 +472,80 @@ export async function fetchListingDetails(
   return res.json();
 }
 
+export interface FetchListingsOptions {
+  category?: ListingCategory;
+  includeGone?: boolean;
+  sources?: string[];
+  stayTypes?: string[];
+  minPrice?: number;
+  maxPrice?: number;
+  includeUnpriced?: boolean;
+  minRating?: number;
+  maxMinNights?: number;
+  bbox?: [number, number, number, number];
+  limit?: number;
+}
+
 export async function fetchListings(
-  includeGone = false,
+  includeGoneOrOpts: boolean | FetchListingsOptions = false,
   signal?: AbortSignal
 ): Promise<Listing[]> {
-  const res = await fetch(
-    `/api/listings${includeGone ? '?includeGone=true' : ''}`,
-    { signal }
-  );
+  const opts: FetchListingsOptions =
+    typeof includeGoneOrOpts === 'boolean'
+      ? { includeGone: includeGoneOrOpts, category: 'rental' }
+      : includeGoneOrOpts;
+
+  const params = new URLSearchParams();
+  if (opts.category && opts.category !== 'rental') {
+    params.set('category', opts.category);
+  }
+  if (opts.includeGone) params.set('includeGone', 'true');
+  if (opts.sources && opts.sources.length > 0) params.set('sources', opts.sources.join(','));
+  if (opts.stayTypes && opts.stayTypes.length > 0) params.set('stayTypes', opts.stayTypes.join(','));
+  if (opts.minPrice && opts.minPrice > 0) params.set('minPrice', String(opts.minPrice));
+  if (opts.maxPrice && opts.maxPrice > 0) params.set('maxPrice', String(opts.maxPrice));
+  if (opts.includeUnpriced !== undefined) {
+    params.set('includeUnpriced', opts.includeUnpriced ? 'true' : 'false');
+  }
+  if (opts.minRating && opts.minRating > 0) params.set('minRating', String(opts.minRating));
+  if (opts.maxMinNights && opts.maxMinNights > 0) params.set('maxMinNights', String(opts.maxMinNights));
+  if (opts.bbox) params.set('bbox', opts.bbox.join(','));
+  if (opts.limit && opts.limit > 0) params.set('limit', String(opts.limit));
+
+  const qs = params.toString();
+  const res = await fetch(`/api/listings${qs ? `?${qs}` : ''}`, { signal });
   if (!res.ok) throw new Error(`GET /api/listings failed: ${res.status}`);
   const data = await res.json();
   return data.listings ?? [];
+}
+
+export async function fetchProvidersStatus(signal?: AbortSignal): Promise<ProviderStatusPayload | null> {
+  const res = await fetch('/api/providers/status', { signal });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+export async function createUserClip(params: CreateUserClipParams): Promise<Listing> {
+  const res = await fetch('/api/user/clips', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to save clip (${res.status})`);
+  }
+  return data.listing;
+}
+
+export async function deleteUserClip(id: string): Promise<void> {
+  const res = await fetch(`/api/user/clips/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `Failed to delete clip (${res.status})`);
+  }
 }
 
 export async function startLondonSync(params: {
