@@ -1329,6 +1329,10 @@ export default function App() {
             fetchListings(Boolean(spareRoomFilters.includeGone))
               .then(setListings)
               .catch(() => {});
+            fetchListings({ category: 'short_stay', includeUnpriced: true, limit: 2000 })
+              .then(setStayListings)
+              .catch(() => {});
+            fetchProvidersStatus().then(setProviderStatus).catch(() => {});
           }}
           onInviteOnlyChanged={setInviteRequired}
           onClose={() => setAdminOpen(false)}

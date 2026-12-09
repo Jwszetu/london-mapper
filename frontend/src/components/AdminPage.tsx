@@ -1,19 +1,23 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   Ban,
+  BedDouble,
   Check,
   Copy,
   Database,
+  ExternalLink,
   KeyRound,
   Link2,
+  Loader2,
   Plus,
   Radar,
   RefreshCw,
   Shield,
   Square,
   Trash2,
+  Upload,
   Users,
 } from 'lucide-react';
 import {
@@ -22,12 +26,14 @@ import {
   deleteInviteCode,
   fetchAdminOverview,
   generateUserResetLink,
+  importInsideAirbnbByUrl,
   refreshTflNetwork,
   revokeInviteCode,
   seedSampleListings,
   toggleAdminDrip,
   updateAdminSettings,
   updateUserRole,
+  uploadInsideAirbnbFile,
 } from '../services/apiClient';
 import type {
   AdminOverviewPayload,
@@ -104,6 +110,16 @@ export function AdminPage({
   const [confirmClear, setConfirmClear] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
+  // Inside Airbnb London importer state
+  const [airbnbUrl, setAirbnbUrl] = useState('');
+  const [airbnbSnapshotDate, setAirbnbSnapshotDate] = useState('');
+  const [airbnbReplace, setAirbnbReplace] = useState(true);
+  const [airbnbFile, setAirbnbFile] = useState<File | null>(null);
+  const airbnbUrlId = useId();
+  const airbnbDateId = useId();
+  const airbnbFileId = useId();
+  const airbnbReplaceId = useId();
+
   const loadOverview = useCallback(async (signal?: AbortSignal) => {
     try {
       const data = await fetchAdminOverview(signal);
@@ -132,6 +148,58 @@ export function AdminPage({
   }, [syncStatus?.running, syncStatus?.finishedAt, loadOverview]);
 
   const activeSync = syncStatus ?? overview?.syncStatus ?? null;
+  const airbnbStatus = overview?.providerStatuses?.find((p) => p.provider === 'inside_airbnb');
+
+  async function handleImportAirbnbUrl(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = airbnbUrl.trim();
+    if (!trimmed) return;
+    setBusyAction('airbnb-url');
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await importInsideAirbnbByUrl({
+        url: trimmed,
+        snapshotDate: airbnbSnapshotDate.trim() || undefined,
+        replace: airbnbReplace,
+      });
+      setNotice(
+        `Imported ${res.imported.toLocaleString()} active London Airbnb stays (read ${res.rowsRead.toLocaleString()}, skipped ${res.skipped.toLocaleString()}) · Snapshot ${res.snapshotDate}.`
+      );
+      setAirbnbUrl('');
+      await loadOverview();
+      onListingsChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Inside Airbnb URL import failed');
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleUploadAirbnbFile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!airbnbFile) return;
+    setBusyAction('airbnb-file');
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await uploadInsideAirbnbFile({
+        file: airbnbFile,
+        snapshotDate: airbnbSnapshotDate.trim() || undefined,
+        replace: airbnbReplace,
+      });
+      setNotice(
+        `Uploaded & imported ${res.imported.toLocaleString()} active London Airbnb stays (read ${res.rowsRead.toLocaleString()}, skipped ${res.skipped.toLocaleString()}) · Snapshot ${res.snapshotDate}.`
+      );
+      setAirbnbFile(null);
+      await loadOverview();
+      onListingsChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Inside Airbnb file upload failed');
+    } finally {
+      setBusyAction(null);
+    }
+  }
   const isRunning = Boolean(activeSync?.running);
   const pct =
     activeSync && activeSync.areasTotal > 0
@@ -717,6 +785,146 @@ export function AdminPage({
                   />
                   Refresh TfL Network
                 </button>
+              </div>
+            </section>
+
+            {/* Section 2b: Short-Stay Providers — Inside Airbnb London (CC BY 4.0) */}
+            <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200/80 pb-4">
+                <div className="flex items-center gap-2">
+                  <BedDouble className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">
+                      Short-Stay Catalog — Inside Airbnb London (CC BY 4.0)
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Stream an official London <code className="font-mono">listings.csv.gz</code> or{' '}
+                      <code className="font-mono">listings.csv</code> snapshot into Short Stays mode.
+                      Zero scraping — inactive (<code className="font-mono">availability_365=0</code>) rows are filtered out automatically.
+                    </p>
+                  </div>
+                </div>
+                <a
+                  href="https://insideairbnb.com/get-the-data/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100"
+                >
+                  Get latest London URL
+                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                </a>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
+                <span>
+                  Active Airbnb stays:{' '}
+                  <strong className="font-mono text-slate-900">
+                    {(airbnbStatus?.itemCount ?? 0).toLocaleString()}
+                  </strong>
+                </span>
+                <span>·</span>
+                <span>
+                  Snapshot:{' '}
+                  <strong className="font-mono text-slate-900">
+                    {airbnbStatus?.snapshotDate || 'None'}
+                  </strong>
+                </span>
+                <span>·</span>
+                <span>
+                  Last synced: <strong className="text-slate-800">{formatDate(airbnbStatus?.lastSyncedAt)}</strong>
+                </span>
+              </div>
+
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
+                {/* Import by official HTTPS URL */}
+                <form
+                  onSubmit={(e) => void handleImportAirbnbUrl(e)}
+                  className="space-y-2.5 rounded-xl border border-slate-200/80 p-3.5"
+                >
+                  <label htmlFor={airbnbUrlId} className="block text-xs font-bold text-slate-800">
+                    Import from Inside Airbnb URL
+                  </label>
+                  <input
+                    id={airbnbUrlId}
+                    type="url"
+                    required
+                    value={airbnbUrl}
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    onChange={(e) => setAirbnbUrl(e.target.value)}
+                    placeholder="https://data.insideairbnb.com/united-kingdom/england/london/.../listings.csv.gz"
+                    className="min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-2 focus:outline-indigo-600/20"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busyAction !== null}
+                    className="inline-flex min-h-8 items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50"
+                  >
+                    {busyAction === 'airbnb-url' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Database className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    {busyAction === 'airbnb-url' ? 'Downloading & Importing…' : 'Import from URL'}
+                  </button>
+                </form>
+
+                {/* Direct file upload (.csv or .csv.gz) */}
+                <form
+                  onSubmit={(e) => void handleUploadAirbnbFile(e)}
+                  className="space-y-2.5 rounded-xl border border-slate-200/80 p-3.5"
+                >
+                  <label htmlFor={airbnbFileId} className="block text-xs font-bold text-slate-800">
+                    Or Upload Local listings.csv / listings.csv.gz
+                  </label>
+                  <input
+                    id={airbnbFileId}
+                    type="file"
+                    accept=".csv,.gz,text/csv,application/gzip"
+                    onChange={(e) => setAirbnbFile(e.target.files?.[0] ?? null)}
+                    className="block min-h-9 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700 file:mr-2.5 file:rounded-md file:border-0 file:bg-indigo-50 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-indigo-700 hover:file:bg-indigo-100"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busyAction !== null || !airbnbFile}
+                    className="inline-flex min-h-8 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
+                  >
+                    {busyAction === 'airbnb-file' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    {busyAction === 'airbnb-file' ? 'Uploading & Importing…' : 'Upload & Import'}
+                  </button>
+                </form>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-slate-600">
+                <div className="flex items-center gap-2">
+                  <label htmlFor={airbnbDateId} className="font-medium text-slate-600">
+                    Snapshot date (optional):
+                  </label>
+                  <input
+                    id={airbnbDateId}
+                    type="date"
+                    value={airbnbSnapshotDate}
+                    onChange={(e) => setAirbnbSnapshotDate(e.target.value)}
+                    className="min-h-7 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-800"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    id={airbnbReplaceId}
+                    type="checkbox"
+                    checked={airbnbReplace}
+                    onChange={(e) => setAirbnbReplace(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 accent-indigo-600"
+                  />
+                  <label htmlFor={airbnbReplaceId} className="cursor-pointer">
+                    Replace previous Inside Airbnb rows
+                  </label>
+                </div>
               </div>
             </section>
 

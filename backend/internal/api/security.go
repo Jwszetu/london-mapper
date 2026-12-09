@@ -116,9 +116,13 @@ func withSecurityMiddleware(next http.Handler, allowedOrigins []string) http.Han
 			}
 		}
 
-		// Cap JSON request bodies at 1 MB to protect against oversized payload DoS
+		// Cap JSON request bodies at 1 MB; allow up to 80 MB for admin CSV/GZ dataset uploads
 		if r.Body != nil {
-			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+			maxBytes := int64(1 << 20)
+			if path == "/api/admin/providers/inside-airbnb/import" && r.Method == http.MethodPost {
+				maxBytes = 80 << 20
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 		}
 
 		next.ServeHTTP(w, r)

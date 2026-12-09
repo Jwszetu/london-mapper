@@ -357,7 +357,28 @@ export interface PostcodeFreshness {
   lon: number;
 }
 
+export interface ProviderSyncRecord {
+  provider: string;
+  category: string;
+  lastSyncedAt?: string;
+  snapshotDate?: string;
+  attribution?: string;
+  itemCount: number;
+  lastError?: string;
+  updatedAt?: string;
+}
+
+export interface InsideAirbnbImportResult {
+  rowsRead: number;
+  imported: number;
+  skipped: number;
+  snapshotDate: string;
+  attribution: string;
+}
+
 export interface AdminOverviewPayload {
+  appEnv?: string;
+  scrapersEnabled?: boolean;
   inviteOnly: boolean;
   hasStaticInviteCode: boolean;
   smtpConfigured: boolean;
@@ -365,6 +386,8 @@ export interface AdminOverviewPayload {
   users: AuthUser[];
   listingStats: ListingStats;
   listingTotal: number;
+  countsByCategory?: Record<string, number>;
+  providerStatuses?: ProviderSyncRecord[];
   cachedStreetIsochrones: number;
   syncStatus: SyncJobStatus;
   dripStatus: DripStatus;
@@ -815,6 +838,41 @@ export async function updateAdminSettings(params: { inviteOnly: boolean }): Prom
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `POST /api/admin/settings failed: ${res.status}`);
+  return data;
+}
+
+export async function importInsideAirbnbByUrl(params: {
+  url: string;
+  snapshotDate?: string;
+  replace?: boolean;
+}): Promise<InsideAirbnbImportResult> {
+  const res = await fetch('/api/admin/providers/inside-airbnb/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Inside Airbnb import failed (${res.status})`);
+  return data;
+}
+
+export async function uploadInsideAirbnbFile(params: {
+  file: File;
+  snapshotDate?: string;
+  replace?: boolean;
+}): Promise<InsideAirbnbImportResult> {
+  const form = new FormData();
+  form.append('file', params.file);
+  form.append('replace', params.replace === false ? 'false' : 'true');
+  if (params.snapshotDate?.trim()) {
+    form.append('snapshotDate', params.snapshotDate.trim());
+  }
+  const res = await fetch('/api/admin/providers/inside-airbnb/import', {
+    method: 'POST',
+    body: form,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Inside Airbnb upload failed (${res.status})`);
   return data;
 }
 

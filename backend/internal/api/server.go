@@ -41,6 +41,7 @@ type Server struct {
 	geocoder     *geocode.Client
 	scraper      *listings.SpareRoomScraper
 	syncManager  *listings.SyncManager
+	insideAirbnb *listings.InsideAirbnbProvider
 	providers    *providers.Registry
 	store        *store.Store
 	journeyMu    sync.RWMutex
@@ -57,9 +58,10 @@ func NewServer(
 ) *Server {
 	scraper := listings.NewSpareRoomScraper()
 	syncMgr := listings.NewSyncManager(scraper, st)
+	insideAirbnb := listings.NewInsideAirbnbProvider(st)
 	reg := providers.NewRegistry()
 	reg.RegisterCatalog(listings.NewSpareRoomCatalogProvider(syncMgr, cfg.EnableScrapers))
-	reg.RegisterCatalog(listings.NewPlaceholderCatalogProvider("inside_airbnb", providers.CategoryShortStay, true))
+	reg.RegisterCatalog(insideAirbnb)
 	reg.RegisterCatalog(listings.NewPlaceholderCatalogProvider("nuitee", providers.CategoryShortStay, cfg.NuiteeAPIKey != "" || cfg.NuiteeMode == "mock"))
 	if cfg.NuiteeMode == "mock" {
 		reg.SetLiveRateProvider(providers.NewMockLiveRateProvider())
@@ -73,6 +75,7 @@ func NewServer(
 		geocoder:     geocode.NewClient(),
 		scraper:      scraper,
 		syncManager:  syncMgr,
+		insideAirbnb: insideAirbnb,
 		providers:    reg,
 		store:        st,
 		journeyCache: make(map[string]journeyCacheEntry),
@@ -100,6 +103,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/overview", s.handleAdminOverview)
 	mux.HandleFunc("POST /api/admin/settings", s.handleAdminSettings)
 	mux.HandleFunc("POST /api/admin/drip", s.handleAdminDripToggle)
+	mux.HandleFunc("POST /api/admin/providers/inside-airbnb/import", s.handleAdminImportInsideAirbnb)
 	mux.HandleFunc("GET /api/admin/invites", s.handleListInvites)
 	mux.HandleFunc("POST /api/admin/invites", s.handleCreateInvite)
 	mux.HandleFunc("POST /api/admin/invites/{code}/revoke", s.handleRevokeInvite)

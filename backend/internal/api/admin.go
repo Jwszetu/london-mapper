@@ -38,6 +38,7 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	stats := s.store.GetListingStats()
+	providerStatuses, _ := s.store.ListProviderSyncStatuses()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"appEnv":                 s.cfg.AppEnv,
 		"scrapersEnabled":        s.cfg.EnableScrapers,
@@ -49,10 +50,71 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		"listingStats":           stats,
 		"listingTotal":           s.store.CountListings(),
 		"countsByCategory":       s.store.CountListingsByCategory(),
+		"providerStatuses":       providerStatuses,
 		"cachedStreetIsochrones": s.store.CountCachedIsochrones(),
 		"syncStatus":             s.syncManager.Status(),
 		"dripStatus":             s.syncManager.DripStatus(),
 	})
+}
+
+func (s *Server) handleAdminImportInsideAirbnb(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireOperator(w, r); !ok {
+		return
+	}
+
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	if strings.HasPrefix(ct, "multipart/form-data") {
+		if err := r.ParseMultipartForm(16 << 20); err != nil {
+			writeError(w, http.StatusBadRequest, "failed to parse upload: "+err.Error())
+			return
+		}
+		file, _, err := r.FormFile("file")
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "missing multipart form field 'file'")
+			return
+		}
+		defer file.Close()
+
+		replace := r.FormValue("replace") != "false"
+		snapshotDate := strings.TrimSpace(r.FormValue("snapshotDate"))
+		res, err := s.insideAirbnb.ImportFromReader(file, listings.InsideAirbnbImportOptions{
+			SnapshotDate: snapshotDate,
+			Replace:      replace,
+		})
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
+
+	var body struct {
+		URL          string `json:"url"`
+		SnapshotDate string `json:"snapshotDate"`
+		Replace      *bool  `json:"replace"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if strings.TrimSpace(body.URL) == "" {
+		writeError(w, http.StatusBadRequest, "url is required")
+		return
+	}
+	replace := true
+	if body.Replace != nil {
+		replace = *body.Replace
+	}
+	res, err := s.insideAirbnb.ImportFromURL(r.Context(), body.URL, listings.InsideAirbnbImportOptions{
+		SnapshotDate: strings.TrimSpace(body.SnapshotDate),
+		Replace:      replace,
+	})
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleAdminDripToggle(w http.ResponseWriter, r *http.Request) {

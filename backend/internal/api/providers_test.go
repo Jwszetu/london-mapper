@@ -2,8 +2,10 @@ package api
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -262,5 +264,78 @@ func TestUserClipsLifecycleAndPrivacy(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 when Alice deletes her clip, got %d (%s)", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAdminInsideAirbnbMultipartImport(t *testing.T) {
+	handler := newTestServer(t, config.Config{
+		AppEnv:         "dev",
+		EnableScrapers: false,
+		AdminEmails:    []string{"admin@example.com"},
+	})
+
+	reg := func(email string) []*http.Cookie {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/register", bytes.NewBufferString(`{"email":"`+email+`","password":"password123"}`))
+		handler.ServeHTTP(rec, req)
+		return rec.Result().Cookies()
+	}
+	admin := reg("admin@example.com")
+	regular := reg("regular@example.com")
+
+	buildUploadReq := func(cookies []*http.Cookie) *http.Request {
+		var gzBuf bytes.Buffer
+		gzw := gzip.NewWriter(&gzBuf)
+		_, _ = gzw.Write([]byte("id,name,neighbourhood,latitude,longitude,room_type,price,minimum_nights,number_of_reviews,availability_365\n7771,\"Canary Wharf Studio\",Tower Hamlets,51.5030,-0.0190,Entire home/apt,\"$155.00\",1,42,200\n"))
+		_ = gzw.Close()
+
+		var body bytes.Buffer
+		mw := multipart.NewWriter(&body)
+		_ = mw.WriteField("snapshotDate", "2026-10-15")
+		_ = mw.WriteField("replace", "true")
+		fw, _ := mw.CreateFormFile("file", "listings.csv.gz")
+		_, _ = fw.Write(gzBuf.Bytes())
+		_ = mw.Close()
+
+		req := httptest.NewRequest(http.MethodPost, "/api/admin/providers/inside-airbnb/import", &body)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		return req
+	}
+
+	// Regular user is forbidden
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, buildUploadReq(regular))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for regular user, got %d", rec.Code)
+	}
+
+	// Admin upload succeeds
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, buildUploadReq(admin))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for admin upload, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	var importRes listings.InsideAirbnbImportResult
+	_ = json.Unmarshal(rec.Body.Bytes(), &importRes)
+	if importRes.Imported != 1 || importRes.SnapshotDate != "2026-10-15" {
+		t.Fatalf("unexpected import result: %+v", importRes)
+	}
+
+	// Imported stay is immediately queryable in Short Stays
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/listings?category=short_stay&sources=inside_airbnb", nil)
+	for _, c := range regular {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
+	var listResp struct {
+		Listings []store.Listing `json:"listings"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &listResp)
+	if len(listResp.Listings) != 1 || listResp.Listings[0].ID != "ia-7771" || listResp.Listings[0].PriceAmount != 155 {
+		t.Fatalf("unexpected imported stay listing: %+v", listResp.Listings)
 	}
 }
