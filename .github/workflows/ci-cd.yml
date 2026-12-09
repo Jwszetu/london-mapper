@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: deploy-greenhouse
@@ -46,7 +47,7 @@ jobs:
   deploy:
     name: Deploy to Greenhouse
     needs: ci
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, linux, greenhouse]
     steps:
       - name: Pull latest main into ~/london-mapper
