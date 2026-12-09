@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"london-mapper/backend/internal/google"
 	"london-mapper/backend/internal/listings"
 	"london-mapper/backend/internal/models"
+	"london-mapper/backend/internal/providers"
 	"london-mapper/backend/internal/router"
 	"london-mapper/backend/internal/store"
 	"london-mapper/backend/internal/tfl"
@@ -36,6 +38,7 @@ type Server struct {
 	geocoder     *geocode.Client
 	scraper      *listings.SpareRoomScraper
 	syncManager  *listings.SyncManager
+	providers    *providers.Registry
 	store        *store.Store
 	journeyMu    sync.RWMutex
 	journeyCache map[string]journeyCacheEntry
@@ -50,6 +53,14 @@ func NewServer(
 	st *store.Store,
 ) *Server {
 	scraper := listings.NewSpareRoomScraper()
+	syncMgr := listings.NewSyncManager(scraper, st)
+	reg := providers.NewRegistry()
+	reg.RegisterCatalog(listings.NewSpareRoomCatalogProvider(syncMgr, cfg.EnableScrapers))
+	reg.RegisterCatalog(listings.NewPlaceholderCatalogProvider("inside_airbnb", providers.CategoryShortStay, true))
+	reg.RegisterCatalog(listings.NewPlaceholderCatalogProvider("nuitee", providers.CategoryShortStay, cfg.NuiteeAPIKey != "" || cfg.NuiteeMode == "mock"))
+	if cfg.NuiteeMode == "mock" {
+		reg.SetLiveRateProvider(providers.NewMockLiveRateProvider())
+	}
 	return &Server{
 		cfg:          cfg,
 		engine:       engine,
@@ -58,14 +69,19 @@ func NewServer(
 		valhalla:     valhallaClient,
 		geocoder:     geocode.NewClient(),
 		scraper:      scraper,
-		syncManager:  listings.NewSyncManager(scraper, st),
+		syncManager:  syncMgr,
+		providers:    reg,
 		store:        st,
 		journeyCache: make(map[string]journeyCacheEntry),
 	}
 }
 
-// StartDripScheduler starts the low-noise 8-12m background London postcode sweep.
+// StartDripScheduler starts the low-noise background London postcode sweep when scrapers are enabled.
 func (s *Server) StartDripScheduler() {
+	if !s.cfg.EnableScrapers {
+		log.Printf("auto-drip scheduler disabled (ENABLE_SCRAPERS=false)")
+		return
+	}
 	s.syncManager.StartDripLoop()
 }
 
@@ -104,6 +120,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/shortlist", s.handleAddShortlist)
 	mux.HandleFunc("DELETE /api/shortlist/{stationId}", s.handleDeleteShortlist)
 	mux.HandleFunc("GET /api/listings", s.handleListListings)
+	mux.HandleFunc("GET /api/providers/status", s.handleProvidersStatus)
 	mux.HandleFunc("GET /api/listings/freshness", s.handleListingsFreshness)
 	mux.HandleFunc("GET /api/listings/{id}/details", s.handleListingDetails)
 	mux.HandleFunc("POST /api/listings/{id}/save", s.handleSaveListing)
@@ -126,6 +143,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	valhallaOK := s.valhalla != nil && s.valhalla.Healthy(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":                 "ok",
+		"appEnv":                 s.cfg.AppEnv,
+		"scrapersEnabled":        s.cfg.EnableScrapers,
 		"hasTflKey":              s.cfg.TflAppKey != "",
 		"hasGoogleKey":           s.googleRoutes != nil && s.googleRoutes.Enabled(),
 		"valhallaHealthy":        valhallaOK,
@@ -534,37 +553,177 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func parseCSVQuery(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+func parseBBoxQuery(raw string) *[4]float64 {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	if len(parts) != 4 {
+		return nil
+	}
+	var bbox [4]float64
+	for i := 0; i < 4; i++ {
+		v, err := strconv.ParseFloat(strings.TrimSpace(parts[i]), 64)
+		if err != nil {
+			return nil
+		}
+		bbox[i] = v
+	}
+	if bbox[0] > bbox[2] || bbox[1] > bbox[3] {
+		return nil
+	}
+	return &bbox
+}
+
+func (s *Server) handleProvidersStatus(w http.ResponseWriter, r *http.Request) {
+	syncRows, _ := s.store.ListProviderSyncStatuses()
+	syncByName := make(map[string]store.ProviderSyncStatus, len(syncRows))
+	for _, row := range syncRows {
+		syncByName[row.Provider] = row
+	}
+	countsBySource := s.store.CountListingsBySource()
+
+	catalogList := s.providers.ListCatalog()
+	summaries := make([]providers.ProviderSummary, 0, len(catalogList))
+	for _, p := range catalogList {
+		name := p.Name()
+		row := syncByName[name]
+		itemCount := countsBySource[name]
+		if name == "spareroom" {
+			// Include sample rentals in rental count when running dev fixtures
+			itemCount += countsBySource["sample"]
+		}
+		summaries = append(summaries, providers.ProviderSummary{
+			Name:         name,
+			Category:     p.Category(),
+			Enabled:      p.Enabled(),
+			ItemCount:    itemCount,
+			LastSyncedAt: row.LastSyncedAt,
+			SnapshotDate: row.SnapshotDate,
+			Attribution:  row.Attribution,
+			LastError:    row.LastError,
+		})
+	}
+
+	liveEnabled := false
+	liveMode := "disabled"
+	if lp := s.providers.LiveRateProvider(); lp != nil && lp.Enabled() {
+		liveEnabled = true
+		liveMode = lp.Mode()
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"appEnv":             s.cfg.AppEnv,
+		"scrapersEnabled":    s.cfg.EnableScrapers,
+		"liveRatesEnabled":   liveEnabled,
+		"liveRatesMode":      liveMode,
+		"bookingAffiliateId": s.cfg.BookingAffiliateID,
+		"countsByCategory":   s.store.CountListingsByCategory(),
+		"providers":          summaries,
+	})
+}
+
 func (s *Server) handleListListings(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireUser(w, r); !ok {
+	u, ok := s.requireUser(w, r)
+	if !ok {
 		return
 	}
+	q := r.URL.Query()
+	category := strings.TrimSpace(q.Get("category"))
+	switch category {
+	case "", "rental":
+		category = "rental"
+	case "short_stay", "all":
+	default:
+		writeError(w, http.StatusBadRequest, "invalid category (expected rental, short_stay, or all)")
+		return
+	}
+
 	minPrice := 0
 	maxPrice := 0
-	if raw := r.URL.Query().Get("minPrice"); raw != "" {
+	if raw := q.Get("minPrice"); raw != "" {
 		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
 			minPrice = v
 		}
 	}
-	if raw := r.URL.Query().Get("maxPrice"); raw != "" {
+	if raw := q.Get("maxPrice"); raw != "" {
 		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
 			maxPrice = v
 		}
 	}
-	includeGone := r.URL.Query().Get("includeGone") == "true"
-	items, err := s.store.ListListings(minPrice, maxPrice, includeGone)
+	minRating := 0.0
+	if raw := q.Get("minRating"); raw != "" {
+		if v, err := strconv.ParseFloat(raw, 64); err == nil && v > 0 {
+			minRating = v
+		}
+	}
+	maxMinNights := 0
+	if raw := q.Get("maxMinNights"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
+			maxMinNights = v
+		}
+	}
+	limit := 0
+	if raw := q.Get("limit"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
+			limit = v
+		}
+	}
+	if category == "short_stay" && limit == 0 {
+		limit = 2000
+	}
+	if limit > 5000 {
+		limit = 5000
+	}
+
+	includeUnpriced := q.Get("includeUnpriced") == "true"
+	if category == "short_stay" && q.Get("includeUnpriced") == "" {
+		includeUnpriced = true
+	}
+
+	items, err := s.store.QueryListings(store.ListingQuery{
+		Category:        category,
+		Sources:         parseCSVQuery(q.Get("sources")),
+		StayTypes:       parseCSVQuery(q.Get("stayTypes")),
+		MinPrice:        minPrice,
+		MaxPrice:        maxPrice,
+		IncludeUnpriced: includeUnpriced,
+		MinRating:       minRating,
+		MaxMinNights:    maxMinNights,
+		IncludeGone:     q.Get("includeGone") == "true",
+		ViewerUserID:    u.ID,
+		BBox:            parseBBoxQuery(q.Get("bbox")),
+		Limit:           limit,
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
+		"category": category,
 		"listings": items,
 		"total":    len(items),
-		"stats":    s.store.GetListingStats(),
+		"stats":    s.store.GetListingStatsByCategory(category),
 	})
 }
 
 func (s *Server) handleListingDetails(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireUser(w, r); !ok {
+	u, ok := s.requireUser(w, r)
+	if !ok {
 		return
 	}
 	id := strings.TrimSpace(r.PathValue("id"))
@@ -572,7 +731,7 @@ func (s *Server) handleListingDetails(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "missing listing id")
 		return
 	}
-	item, ok, err := s.store.GetListingByID(id)
+	item, ok, err := s.store.GetListingByIDForUser(id, u.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -594,7 +753,7 @@ func (s *Server) handleListingDetails(w http.ResponseWriter, r *http.Request) {
 	}
 	s.journeyMu.RUnlock()
 
-	if item.Source != "spareroom" || item.URL == "" {
+	if !s.cfg.EnableScrapers || item.Source != "spareroom" || item.URL == "" {
 		photos := []string{}
 		if item.ImageURL != "" {
 			photos = append(photos, item.ImageURL)
@@ -751,6 +910,10 @@ func (s *Server) handleStartLondonSync(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireOperator(w, r); !ok {
 		return
 	}
+	if !s.cfg.EnableScrapers {
+		writeError(w, http.StatusForbidden, "scrapers are disabled in this environment (ENABLE_SCRAPERS=false)")
+		return
+	}
 	var body struct {
 		Filters         listings.SpareRoomFilters `json:"filters"`
 		MaxPagesPerArea int                       `json:"maxPagesPerArea"`
@@ -771,6 +934,10 @@ func (s *Server) handleStartLondonSync(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleStartRadiusSync(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireOperator(w, r); !ok {
+		return
+	}
+	if !s.cfg.EnableScrapers {
+		writeError(w, http.StatusForbidden, "scrapers are disabled in this environment (ENABLE_SCRAPERS=false)")
 		return
 	}
 	var body struct {
@@ -819,6 +986,10 @@ type scrapeSpareRoomPayload struct {
 
 func (s *Server) handleScrapeSpareRoom(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireOperator(w, r); !ok {
+		return
+	}
+	if !s.cfg.EnableScrapers {
+		writeError(w, http.StatusForbidden, "scrapers are disabled in this environment (ENABLE_SCRAPERS=false)")
 		return
 	}
 	var body scrapeSpareRoomPayload

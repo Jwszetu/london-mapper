@@ -39,12 +39,19 @@ func main() {
 		cfg.GoogleMapsAPIKey != "",
 	)
 
-	if st.CountListings() == 0 {
+	if cfg.SeedDevData {
+		if seededCounts, err := listings.SeedDevSupply(st); err != nil {
+			log.Printf("warning: failed seeding dev supply data: %v", err)
+		} else {
+			log.Printf("dev supply seeded (rentals=%d, inside_airbnb=%d, nuitee=%d)",
+				seededCounts["sample_rentals"], seededCounts["inside_airbnb"], seededCounts["nuitee"])
+		}
+	} else if st.CountListings() == 0 {
 		if seeded, err := st.UpsertListings(listings.SampleLondonListings()); err == nil {
 			log.Printf("seeded %d sample London rental listings", seeded)
 		}
 	} else {
-		log.Printf("loaded %d rental listings from sqlite", st.CountListings())
+		log.Printf("loaded %d listings from sqlite (by category: %v)", st.CountListings(), st.CountListingsByCategory())
 	}
 
 	client := tfl.NewClient(cfg.TflAppKey)

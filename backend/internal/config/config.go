@@ -9,6 +9,9 @@ import (
 )
 
 type Config struct {
+	AppEnv                  string
+	EnableScrapers          bool
+	SeedDevData             bool
 	Port                    string
 	TflAppKey               string
 	TflModes                []string
@@ -26,6 +29,9 @@ type Config struct {
 	SMTPPass                string
 	SMTPFrom                string
 	AppBaseURL              string
+	NuiteeAPIKey            string
+	NuiteeMode              string
+	BookingAffiliateID      string
 }
 
 func (c Config) SMTPConfigured() bool {
@@ -93,6 +99,9 @@ func Load() Config {
 	}
 
 	return Config{
+		AppEnv:                  getEnv("APP_ENV", "production"),
+		EnableScrapers:          parseBoolEnv("ENABLE_SCRAPERS", true),
+		SeedDevData:             parseBoolEnv("SEED_DEV_DATA", false),
 		Port:                    port,
 		TflAppKey:               appKey,
 		TflModes:                modes,
@@ -110,6 +119,9 @@ func Load() Config {
 		SMTPPass:                strings.TrimSpace(os.Getenv("SMTP_PASS")),
 		SMTPFrom:                strings.TrimSpace(os.Getenv("SMTP_FROM")),
 		AppBaseURL:              strings.TrimRight(strings.TrimSpace(os.Getenv("APP_BASE_URL")), "/"),
+		NuiteeAPIKey:            strings.TrimSpace(os.Getenv("NUITEE_API_KEY")),
+		NuiteeMode:              strings.ToLower(strings.TrimSpace(os.Getenv("NUITEE_MODE"))),
+		BookingAffiliateID:      strings.TrimSpace(os.Getenv("BOOKING_AFFILIATE_ID")),
 	}
 }
 
@@ -118,6 +130,18 @@ func getEnv(key, fallback string) string {
 		return val
 	}
 	return fallback
+}
+
+func parseBoolEnv(key string, fallback bool) bool {
+	raw := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	switch raw {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
 }
 
 func loadDotEnv(path string) {

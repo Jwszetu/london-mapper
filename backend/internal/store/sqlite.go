@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -29,39 +30,66 @@ type ShortlistItem struct {
 }
 
 type Listing struct {
-	ID             string  `json:"id"`
-	Source         string  `json:"source"`
-	Title          string  `json:"title"`
-	Description    string  `json:"description"`
-	PricePCM       int     `json:"pricePcm"`
-	PrevPricePCM   int     `json:"prevPricePcm,omitempty"`
-	BillsIncluded  bool    `json:"billsIncluded"`
-	RoomType       string  `json:"roomType"`
-	Area           string  `json:"area"`
-	Postcode       string  `json:"postcode"`
-	Lat            float64 `json:"lat"`
-	Lon            float64 `json:"lon"`
-	URL            string  `json:"url"`
-	ImageURL       string  `json:"imageUrl,omitempty"`
-	AvailableFrom  string  `json:"availableFrom,omitempty"`
-	NearestStation string  `json:"nearestStation,omitempty"`
-	Status         string  `json:"status"`
-	FirstSeenAt    string  `json:"firstSeenAt,omitempty"`
-	LastSeenAt     string  `json:"lastSeenAt,omitempty"`
-	Ensuite        bool    `json:"ensuite,omitempty"`
-	Furnished      string  `json:"furnished,omitempty"`
-	LivingRoom     bool    `json:"livingRoom,omitempty"`
-	Parking        bool    `json:"parking,omitempty"`
-	PetsAllowed    bool    `json:"petsAllowed,omitempty"`
-	SmokingOK      bool    `json:"smokingOk,omitempty"`
-	ShortLets      bool    `json:"shortLets,omitempty"`
-	FreeToContact  bool    `json:"freeToContact,omitempty"`
+	ID              string  `json:"id"`
+	Source          string  `json:"source"`
+	Category        string  `json:"category"`
+	StayType        string  `json:"stayType,omitempty"`
+	Title           string  `json:"title"`
+	Description     string  `json:"description"`
+	PricePCM        int     `json:"pricePcm"`
+	PrevPricePCM    int     `json:"prevPricePcm,omitempty"`
+	PriceAmount     int     `json:"priceAmount"`
+	PriceUnit       string  `json:"priceUnit"`
+	Currency        string  `json:"currency"`
+	BillsIncluded   bool    `json:"billsIncluded"`
+	RoomType        string  `json:"roomType"`
+	Area            string  `json:"area"`
+	Postcode        string  `json:"postcode"`
+	Lat             float64 `json:"lat"`
+	Lon             float64 `json:"lon"`
+	URL             string  `json:"url"`
+	ImageURL        string  `json:"imageUrl,omitempty"`
+	AvailableFrom   string  `json:"availableFrom,omitempty"`
+	NearestStation  string  `json:"nearestStation,omitempty"`
+	Status          string  `json:"status"`
+	FirstSeenAt     string  `json:"firstSeenAt,omitempty"`
+	LastSeenAt      string  `json:"lastSeenAt,omitempty"`
+	Ensuite         bool    `json:"ensuite,omitempty"`
+	Furnished       string  `json:"furnished,omitempty"`
+	LivingRoom      bool    `json:"livingRoom,omitempty"`
+	Parking         bool    `json:"parking,omitempty"`
+	PetsAllowed     bool    `json:"petsAllowed,omitempty"`
+	SmokingOK       bool    `json:"smokingOk,omitempty"`
+	ShortLets       bool    `json:"shortLets,omitempty"`
+	FreeToContact   bool    `json:"freeToContact,omitempty"`
 	PostedBy        string  `json:"postedBy,omitempty"`
 	ShareType       string  `json:"shareType,omitempty"`
 	GenderPref      string  `json:"genderPref,omitempty"`
 	RoomsInProperty int     `json:"roomsInProperty,omitempty"`
 	NumFlatmates    int     `json:"numFlatmates,omitempty"`
+	Rating          float64 `json:"rating,omitempty"`
+	ReviewCount     int     `json:"reviewCount,omitempty"`
+	StarRating      int     `json:"starRating,omitempty"`
+	MinNights       int     `json:"minNights,omitempty"`
+	OwnerUserID     string  `json:"ownerUserId,omitempty"`
+	AttributesJSON  string  `json:"attributesJson,omitempty"`
 	CreatedAt       string  `json:"createdAt"`
+}
+
+// ListingQuery specifies multi-source filtering, bounding-box, and privacy criteria.
+type ListingQuery struct {
+	Category        string // "rental" (default when empty), "short_stay", or "all"
+	Sources         []string
+	StayTypes       []string
+	MinPrice        int
+	MaxPrice        int
+	IncludeUnpriced bool
+	MinRating       float64
+	MaxMinNights    int
+	IncludeGone     bool
+	ViewerUserID    string
+	BBox            *[4]float64 // [swLon, swLat, neLon, neLat]
+	Limit           int
 }
 
 type ListingStats struct {
@@ -253,6 +281,17 @@ CREATE TABLE IF NOT EXISTS postcode_sync_log (
 	new_saved INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS provider_sync_status (
+	provider TEXT PRIMARY KEY,
+	category TEXT NOT NULL DEFAULT 'rental',
+	last_synced_at TEXT NOT NULL DEFAULT '',
+	snapshot_date TEXT NOT NULL DEFAULT '',
+	attribution TEXT NOT NULL DEFAULT '',
+	item_count INTEGER NOT NULL DEFAULT 0,
+	last_error TEXT NOT NULL DEFAULT '',
+	updated_at TEXT NOT NULL DEFAULT ''
+);
+
 CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_tokens(user_id);
 
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
@@ -289,11 +328,27 @@ CREATE INDEX IF NOT EXISTS idx_user_saved_listings_group ON user_saved_listings(
 		`ALTER TABLE saved_filters ADD COLUMN spareroom_filter_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'`,
 		`ALTER TABLE invite_codes ADD COLUMN role TEXT NOT NULL DEFAULT 'user'`,
+		`ALTER TABLE listings ADD COLUMN category TEXT NOT NULL DEFAULT 'rental'`,
+		`ALTER TABLE listings ADD COLUMN stay_type TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE listings ADD COLUMN price_amount INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE listings ADD COLUMN price_unit TEXT NOT NULL DEFAULT 'pcm'`,
+		`ALTER TABLE listings ADD COLUMN currency TEXT NOT NULL DEFAULT 'GBP'`,
+		`ALTER TABLE listings ADD COLUMN rating REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE listings ADD COLUMN review_count INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE listings ADD COLUMN star_rating INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE listings ADD COLUMN min_nights INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE listings ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE listings ADD COLUMN attributes_json TEXT NOT NULL DEFAULT '{}'`,
 	}
 	for _, stmt := range alterCols {
 		_, _ = s.db.Exec(stmt)
 	}
+	// Backfill price_amount from legacy price_pcm on existing rows
+	_, _ = s.db.Exec(`UPDATE listings SET price_amount = price_pcm WHERE price_amount = 0 AND price_pcm > 0`)
 	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_listing_groups_user ON listing_groups(user_id)`)
+	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_listings_cat_src_status ON listings(category, source, status)`)
+	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_listings_owner ON listings(owner_user_id)`)
+	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_listings_lat_lon ON listings(lat, lon)`)
 
 	// Seed default listing groups if none exist yet
 	var groupCount int
@@ -479,30 +534,159 @@ func boolToInt(b bool) int {
 	return 0
 }
 
+const listingSelectCols = `
+id, source, category, stay_type, title, description, price_pcm, prev_price_pcm,
+price_amount, price_unit, currency, bills_included, room_type,
+area, postcode, lat, lon, url, image_url, available_from, nearest_station,
+status, first_seen_at, last_seen_at,
+ensuite, furnished, living_room, parking, pets_allowed, smoking_ok,
+short_lets, free_to_contact, posted_by, share_type, gender_pref,
+rooms_in_property, num_flatmates,
+rating, review_count, star_rating, min_nights, owner_user_id, attributes_json,
+created_at`
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanListing(sc rowScanner) (Listing, error) {
+	var it Listing
+	var bills, ensuite, living, parking, pets, smoking, shortLets, freeContact int
+	if err := sc.Scan(
+		&it.ID, &it.Source, &it.Category, &it.StayType, &it.Title, &it.Description,
+		&it.PricePCM, &it.PrevPricePCM,
+		&it.PriceAmount, &it.PriceUnit, &it.Currency, &bills, &it.RoomType,
+		&it.Area, &it.Postcode, &it.Lat, &it.Lon, &it.URL, &it.ImageURL, &it.AvailableFrom,
+		&it.NearestStation, &it.Status, &it.FirstSeenAt, &it.LastSeenAt,
+		&ensuite, &it.Furnished, &living, &parking, &pets, &smoking,
+		&shortLets, &freeContact, &it.PostedBy, &it.ShareType, &it.GenderPref,
+		&it.RoomsInProperty, &it.NumFlatmates,
+		&it.Rating, &it.ReviewCount, &it.StarRating, &it.MinNights, &it.OwnerUserID, &it.AttributesJSON,
+		&it.CreatedAt,
+	); err != nil {
+		return Listing{}, err
+	}
+	it.BillsIncluded = bills != 0
+	it.Ensuite = ensuite != 0
+	it.LivingRoom = living != 0
+	it.Parking = parking != 0
+	it.PetsAllowed = pets != 0
+	it.SmokingOK = smoking != 0
+	it.ShortLets = shortLets != 0
+	it.FreeToContact = freeContact != 0
+	if it.Status == "" {
+		it.Status = "active"
+	}
+	if it.Category == "" {
+		it.Category = "rental"
+	}
+	if it.PriceUnit == "" {
+		if it.Category == "short_stay" {
+			it.PriceUnit = "per_night"
+		} else {
+			it.PriceUnit = "pcm"
+		}
+	}
+	if it.Currency == "" {
+		it.Currency = "GBP"
+	}
+	if it.PriceAmount == 0 && it.PricePCM > 0 {
+		it.PriceAmount = it.PricePCM
+	}
+	if it.Category == "rental" && it.PricePCM == 0 && it.PriceAmount > 0 {
+		it.PricePCM = it.PriceAmount
+	}
+	return it, nil
+}
+
 func (s *Store) ListListings(minPrice, maxPrice int, includeGone ...bool) ([]Listing, error) {
 	showGone := len(includeGone) > 0 && includeGone[0]
-	query := `
-SELECT id, source, title, description, price_pcm, prev_price_pcm, bills_included, room_type,
-       area, postcode, lat, lon, url, image_url, available_from, nearest_station,
-       status, first_seen_at, last_seen_at,
-       ensuite, furnished, living_room, parking, pets_allowed, smoking_ok,
-       short_lets, free_to_contact, posted_by, share_type, gender_pref,
-       rooms_in_property, num_flatmates, created_at
-FROM listings
-WHERE 1=1`
-	args := make([]any, 0, 3)
-	if !showGone {
+	return s.QueryListings(ListingQuery{
+		Category:    "rental",
+		MinPrice:    minPrice,
+		MaxPrice:    maxPrice,
+		IncludeGone: showGone,
+	})
+}
+
+func (s *Store) QueryListings(q ListingQuery) ([]Listing, error) {
+	category := strings.TrimSpace(q.Category)
+	if category == "" {
+		category = "rental"
+	}
+
+	query := "SELECT " + listingSelectCols + " FROM listings WHERE 1=1"
+	args := make([]any, 0, 12)
+
+	if category != "all" {
+		query += ` AND category = ?`
+		args = append(args, category)
+	}
+	if !q.IncludeGone {
 		query += ` AND status != 'gone'`
 	}
-	if minPrice > 0 {
-		query += ` AND price_pcm >= ?`
-		args = append(args, minPrice)
+	if q.ViewerUserID != "" {
+		query += ` AND (owner_user_id = '' OR owner_user_id = ?)`
+		args = append(args, q.ViewerUserID)
+	} else {
+		query += ` AND owner_user_id = ''`
 	}
-	if maxPrice > 0 {
-		query += ` AND price_pcm <= ?`
-		args = append(args, maxPrice)
+	if len(q.Sources) > 0 {
+		placeholders := make([]string, len(q.Sources))
+		for i, src := range q.Sources {
+			placeholders[i] = "?"
+			args = append(args, src)
+		}
+		query += ` AND source IN (` + strings.Join(placeholders, ",") + `)`
 	}
-	query += ` ORDER BY price_pcm ASC, id ASC`
+	if len(q.StayTypes) > 0 {
+		placeholders := make([]string, len(q.StayTypes))
+		for i, st := range q.StayTypes {
+			placeholders[i] = "?"
+			args = append(args, st)
+		}
+		query += ` AND stay_type IN (` + strings.Join(placeholders, ",") + `)`
+	}
+	if q.MinPrice > 0 {
+		if q.IncludeUnpriced {
+			query += ` AND (price_amount = 0 OR price_amount >= ?)`
+		} else {
+			query += ` AND price_amount >= ?`
+		}
+		args = append(args, q.MinPrice)
+	}
+	if q.MaxPrice > 0 {
+		if q.IncludeUnpriced {
+			query += ` AND (price_amount = 0 OR price_amount <= ?)`
+		} else {
+			query += ` AND price_amount > 0 AND price_amount <= ?`
+		}
+		args = append(args, q.MaxPrice)
+	}
+	if q.MinRating > 0 {
+		query += ` AND rating >= ?`
+		args = append(args, q.MinRating)
+	}
+	if q.MaxMinNights > 0 {
+		query += ` AND (min_nights = 0 OR min_nights <= ?)`
+		args = append(args, q.MaxMinNights)
+	}
+	if q.BBox != nil {
+		// [swLon, swLat, neLon, neLat]
+		query += ` AND lon >= ? AND lon <= ? AND lat >= ? AND lat <= ?`
+		args = append(args, q.BBox[0], q.BBox[2], q.BBox[1], q.BBox[3])
+	}
+
+	if category == "short_stay" {
+		query += ` ORDER BY CASE WHEN price_amount > 0 THEN 0 ELSE 1 END ASC, rating DESC, price_amount ASC, id ASC`
+	} else {
+		query += ` ORDER BY price_amount ASC, id ASC`
+	}
+
+	if q.Limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, q.Limit)
+	}
 
 	rows, err := s.db.Query(query, args...)
 	if err != nil {
@@ -512,28 +696,9 @@ WHERE 1=1`
 
 	items := make([]Listing, 0)
 	for rows.Next() {
-		var it Listing
-		var bills, ensuite, living, parking, pets, smoking, shortLets, freeContact int
-		if err := rows.Scan(
-			&it.ID, &it.Source, &it.Title, &it.Description, &it.PricePCM, &it.PrevPricePCM, &bills, &it.RoomType,
-			&it.Area, &it.Postcode, &it.Lat, &it.Lon, &it.URL, &it.ImageURL, &it.AvailableFrom,
-			&it.NearestStation, &it.Status, &it.FirstSeenAt, &it.LastSeenAt,
-			&ensuite, &it.Furnished, &living, &parking, &pets, &smoking,
-			&shortLets, &freeContact, &it.PostedBy, &it.ShareType, &it.GenderPref,
-			&it.RoomsInProperty, &it.NumFlatmates, &it.CreatedAt,
-		); err != nil {
+		it, err := scanListing(rows)
+		if err != nil {
 			return nil, err
-		}
-		it.BillsIncluded = bills != 0
-		it.Ensuite = ensuite != 0
-		it.LivingRoom = living != 0
-		it.Parking = parking != 0
-		it.PetsAllowed = pets != 0
-		it.SmokingOK = smoking != 0
-		it.ShortLets = shortLets != 0
-		it.FreeToContact = freeContact != 0
-		if it.Status == "" {
-			it.Status = "active"
 		}
 		items = append(items, it)
 	}
@@ -552,15 +717,20 @@ func (s *Store) UpsertListings(listings []Listing) (int, error) {
 
 	stmt, err := tx.Prepare(`
 INSERT INTO listings (
-	id, source, title, description, price_pcm, prev_price_pcm, bills_included, room_type,
+	id, source, category, stay_type, title, description, price_pcm, prev_price_pcm,
+	price_amount, price_unit, currency, bills_included, room_type,
 	area, postcode, lat, lon, url, image_url, available_from, nearest_station,
 	status, first_seen_at, last_seen_at,
 	ensuite, furnished, living_room, parking, pets_allowed, smoking_ok,
 	short_lets, free_to_contact, posted_by, share_type, gender_pref,
-	rooms_in_property, num_flatmates, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	rooms_in_property, num_flatmates,
+	rating, review_count, star_rating, min_nights, owner_user_id, attributes_json,
+	created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
 	source = excluded.source,
+	category = excluded.category,
+	stay_type = CASE WHEN excluded.stay_type != '' THEN excluded.stay_type ELSE listings.stay_type END,
 	title = excluded.title,
 	description = CASE WHEN excluded.description != '' THEN excluded.description ELSE listings.description END,
 	prev_price_pcm = CASE
@@ -568,6 +738,9 @@ ON CONFLICT(id) DO UPDATE SET
 		ELSE listings.prev_price_pcm
 	END,
 	price_pcm = excluded.price_pcm,
+	price_amount = excluded.price_amount,
+	price_unit = excluded.price_unit,
+	currency = excluded.currency,
 	bills_included = excluded.bills_included,
 	room_type = excluded.room_type,
 	area = excluded.area,
@@ -593,7 +766,13 @@ ON CONFLICT(id) DO UPDATE SET
 	share_type = CASE WHEN excluded.share_type != '' THEN excluded.share_type ELSE listings.share_type END,
 	gender_pref = CASE WHEN excluded.gender_pref != '' THEN excluded.gender_pref ELSE listings.gender_pref END,
 	rooms_in_property = CASE WHEN excluded.rooms_in_property > 0 THEN excluded.rooms_in_property ELSE listings.rooms_in_property END,
-	num_flatmates = CASE WHEN excluded.num_flatmates > 0 THEN excluded.num_flatmates ELSE listings.num_flatmates END
+	num_flatmates = CASE WHEN excluded.num_flatmates > 0 THEN excluded.num_flatmates ELSE listings.num_flatmates END,
+	rating = CASE WHEN excluded.rating > 0 THEN excluded.rating ELSE listings.rating END,
+	review_count = CASE WHEN excluded.review_count > 0 THEN excluded.review_count ELSE listings.review_count END,
+	star_rating = CASE WHEN excluded.star_rating > 0 THEN excluded.star_rating ELSE listings.star_rating END,
+	min_nights = CASE WHEN excluded.min_nights > 0 THEN excluded.min_nights ELSE listings.min_nights END,
+	owner_user_id = CASE WHEN excluded.owner_user_id != '' THEN excluded.owner_user_id ELSE listings.owner_user_id END,
+	attributes_json = CASE WHEN excluded.attributes_json != '' AND excluded.attributes_json != '{}' THEN excluded.attributes_json ELSE listings.attributes_json END
 `)
 	if err != nil {
 		return 0, err
@@ -619,15 +798,46 @@ ON CONFLICT(id) DO UPDATE SET
 		if status == "" {
 			status = "active"
 		}
+		category := it.Category
+		if category == "" {
+			category = "rental"
+		}
+		priceUnit := it.PriceUnit
+		if priceUnit == "" {
+			if category == "short_stay" {
+				priceUnit = "per_night"
+			} else {
+				priceUnit = "pcm"
+			}
+		}
+		currency := it.Currency
+		if currency == "" {
+			currency = "GBP"
+		}
+		priceAmount := it.PriceAmount
+		pricePCM := it.PricePCM
+		if priceAmount == 0 && pricePCM > 0 {
+			priceAmount = pricePCM
+		}
+		if category == "rental" && pricePCM == 0 && priceAmount > 0 {
+			pricePCM = priceAmount
+		}
+		attrs := it.AttributesJSON
+		if attrs == "" {
+			attrs = "{}"
+		}
 		if _, err := stmt.Exec(
-			it.ID, it.Source, it.Title, it.Description, it.PricePCM, it.PrevPricePCM,
+			it.ID, it.Source, category, it.StayType, it.Title, it.Description,
+			pricePCM, it.PrevPricePCM, priceAmount, priceUnit, currency,
 			boolToInt(it.BillsIncluded), it.RoomType,
 			it.Area, it.Postcode, it.Lat, it.Lon, it.URL, it.ImageURL, it.AvailableFrom,
 			it.NearestStation, status, firstSeen, lastSeen,
 			boolToInt(it.Ensuite), it.Furnished, boolToInt(it.LivingRoom), boolToInt(it.Parking),
 			boolToInt(it.PetsAllowed), boolToInt(it.SmokingOK), boolToInt(it.ShortLets),
 			boolToInt(it.FreeToContact), it.PostedBy, it.ShareType, it.GenderPref,
-			it.RoomsInProperty, it.NumFlatmates, created,
+			it.RoomsInProperty, it.NumFlatmates,
+			it.Rating, it.ReviewCount, it.StarRating, it.MinNights, it.OwnerUserID, attrs,
+			created,
 		); err != nil {
 			return count, err
 		}
@@ -659,7 +869,8 @@ SET last_seen_at = ?,
         WHEN ? > 0 AND ? != price_pcm AND price_pcm > 0 THEN price_pcm
         ELSE prev_price_pcm
     END,
-    price_pcm = CASE WHEN ? > 0 THEN ? ELSE price_pcm END
+    price_pcm = CASE WHEN ? > 0 THEN ? ELSE price_pcm END,
+    price_amount = CASE WHEN ? > 0 THEN ? ELSE price_amount END
 WHERE id = ?
 `)
 	if err != nil {
@@ -670,7 +881,7 @@ WHERE id = ?
 	now := time.Now().UTC().Format(time.RFC3339)
 	updated := 0
 	for id, price := range seenPrices {
-		res, err := stmt.Exec(now, price, price, price, price, id)
+		res, err := stmt.Exec(now, price, price, price, price, price, price, id)
 		if err != nil {
 			return updated, err
 		}
@@ -701,50 +912,41 @@ WHERE source = 'spareroom'
 }
 
 func (s *Store) GetListingStats() ListingStats {
+	return s.GetListingStatsByCategory("rental")
+}
+
+func (s *Store) GetListingStatsByCategory(category string) ListingStats {
 	var st ListingStats
 	cutoff24h := time.Now().UTC().Add(-24 * time.Hour).Format(time.RFC3339)
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM listings WHERE status != 'gone'`).Scan(&st.Active)
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM listings WHERE status = 'gone'`).Scan(&st.Gone)
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM listings WHERE status != 'gone' AND first_seen_at >= ?`, cutoff24h).Scan(&st.NewLast24h)
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM listings WHERE status != 'gone' AND prev_price_pcm > 0 AND price_pcm < prev_price_pcm`).Scan(&st.PriceDrops)
+	if category == "" || category == "all" {
+		_ = s.db.QueryRow(`SELECT COUNT(*) FROM listings WHERE owner_user_id = '' AND status != 'gone'`).Scan(&st.Active)
+		_ = s.db.QueryRow(`SELECT COUNT(*) FROM listings WHERE owner_user_id = '' AND status = 'gone'`).Scan(&st.Gone)
+		_ = s.db.QueryRow(`SELECT COUNT(*) FROM listings WHERE owner_user_id = '' AND status != 'gone' AND first_seen_at >= ?`, cutoff24h).Scan(&st.NewLast24h)
+		_ = s.db.QueryRow(`SELECT COUNT(*) FROM listings WHERE owner_user_id = '' AND status != 'gone' AND prev_price_pcm > 0 AND price_pcm < prev_price_pcm`).Scan(&st.PriceDrops)
+		return st
+	}
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM listings WHERE category = ? AND owner_user_id = '' AND status != 'gone'`, category).Scan(&st.Active)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM listings WHERE category = ? AND owner_user_id = '' AND status = 'gone'`, category).Scan(&st.Gone)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM listings WHERE category = ? AND owner_user_id = '' AND status != 'gone' AND first_seen_at >= ?`, category, cutoff24h).Scan(&st.NewLast24h)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM listings WHERE category = ? AND owner_user_id = '' AND status != 'gone' AND prev_price_pcm > 0 AND price_pcm < prev_price_pcm`, category).Scan(&st.PriceDrops)
 	return st
 }
 
 func (s *Store) GetListingByID(id string) (Listing, bool, error) {
-	var it Listing
-	var bills, ensuite, living, parking, pets, smoking, shortLets, freeContact int
-	err := s.db.QueryRow(`
-SELECT id, source, title, description, price_pcm, prev_price_pcm, bills_included, room_type,
-       area, postcode, lat, lon, url, image_url, available_from, nearest_station,
-       status, first_seen_at, last_seen_at,
-       ensuite, furnished, living_room, parking, pets_allowed, smoking_ok,
-       short_lets, free_to_contact, posted_by, share_type, gender_pref,
-       rooms_in_property, num_flatmates, created_at
-FROM listings
-WHERE id = ?`, id).Scan(
-		&it.ID, &it.Source, &it.Title, &it.Description, &it.PricePCM, &it.PrevPricePCM, &bills, &it.RoomType,
-		&it.Area, &it.Postcode, &it.Lat, &it.Lon, &it.URL, &it.ImageURL, &it.AvailableFrom,
-		&it.NearestStation, &it.Status, &it.FirstSeenAt, &it.LastSeenAt,
-		&ensuite, &it.Furnished, &living, &parking, &pets, &smoking,
-		&shortLets, &freeContact, &it.PostedBy, &it.ShareType, &it.GenderPref,
-		&it.RoomsInProperty, &it.NumFlatmates, &it.CreatedAt,
-	)
+	return s.GetListingByIDForUser(id, "")
+}
+
+func (s *Store) GetListingByIDForUser(id, viewerUserID string) (Listing, bool, error) {
+	row := s.db.QueryRow("SELECT "+listingSelectCols+" FROM listings WHERE id = ?", id)
+	it, err := scanListing(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Listing{}, false, nil
 	}
 	if err != nil {
 		return Listing{}, false, err
 	}
-	it.BillsIncluded = bills != 0
-	it.Ensuite = ensuite != 0
-	it.LivingRoom = living != 0
-	it.Parking = parking != 0
-	it.PetsAllowed = pets != 0
-	it.SmokingOK = smoking != 0
-	it.ShortLets = shortLets != 0
-	it.FreeToContact = freeContact != 0
-	if it.Status == "" {
-		it.Status = "active"
+	if it.OwnerUserID != "" && it.OwnerUserID != viewerUserID {
+		return Listing{}, false, nil
 	}
 	return it, true, nil
 }

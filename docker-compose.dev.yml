@@ -1,0 +1,17 @@
+# Local development override for Docker Compose.
+# Usage:
+#   make dev          (or: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build)
+#   make dev-down     (or: docker compose -f docker-compose.yml -f docker-compose.dev.yml down)
+#
+# Disables live SpareRoom scraping & auto-drip, isolates SQLite to london_mapper_dev.db,
+# auto-seeds multi-source London supply fixtures (rentals + Inside Airbnb + Nuitée hotels),
+# and enables the deterministic mock live-rate provider.
+
+services:
+  backend:
+    environment:
+      - APP_ENV=dev
+      - ENABLE_SCRAPERS=false
+      - SEED_DEV_DATA=true
+      - SQLITE_PATH=/app/data/london_mapper_dev.db
+      - NUITEE_MODE=mock

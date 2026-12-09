@@ -39,6 +39,8 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 
 	stats := s.store.GetListingStats()
 	writeJSON(w, http.StatusOK, map[string]any{
+		"appEnv":                 s.cfg.AppEnv,
+		"scrapersEnabled":        s.cfg.EnableScrapers,
 		"inviteOnly":             s.isInviteRequired(),
 		"hasStaticInviteCode":    s.cfg.InviteCode != "",
 		"smtpConfigured":         s.cfg.SMTPConfigured(),
@@ -46,6 +48,7 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		"users":                  users,
 		"listingStats":           stats,
 		"listingTotal":           s.store.CountListings(),
+		"countsByCategory":       s.store.CountListingsByCategory(),
 		"cachedStreetIsochrones": s.store.CountCachedIsochrones(),
 		"syncStatus":             s.syncManager.Status(),
 		"dripStatus":             s.syncManager.DripStatus(),
@@ -61,6 +64,10 @@ func (s *Server) handleAdminDripToggle(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if body.Enabled && !s.cfg.EnableScrapers {
+		writeError(w, http.StatusForbidden, "scrapers are disabled in this environment (ENABLE_SCRAPERS=false)")
 		return
 	}
 	st := s.syncManager.SetDripEnabled(body.Enabled)

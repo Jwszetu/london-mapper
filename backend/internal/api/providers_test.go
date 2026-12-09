@@ -1,0 +1,180 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"london-mapper/backend/internal/config"
+	"london-mapper/backend/internal/listings"
+	"london-mapper/backend/internal/models"
+	"london-mapper/backend/internal/providers"
+	"london-mapper/backend/internal/router"
+	"london-mapper/backend/internal/store"
+)
+
+func TestDevModeScrapersDisabledAndMultiSourceEndpoints(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer st.Close()
+
+	seededCounts, err := listings.SeedDevSupply(st)
+	if err != nil {
+		t.Fatalf("SeedDevSupply: %v", err)
+	}
+	if seededCounts["sample_rentals"] == 0 || seededCounts["inside_airbnb"] == 0 || seededCounts["nuitee"] == 0 {
+		t.Fatalf("expected non-zero counts for all dev sources, got %+v", seededCounts)
+	}
+
+	cfg := config.Config{
+		AppEnv:         "dev",
+		EnableScrapers: false,
+		SeedDevData:    true,
+		NuiteeMode:     "mock",
+		AdminEmails:    []string{"admin@example.com"},
+	}
+	eng := router.NewEngine(&models.NetworkSnapshot{})
+	srv := NewServer(cfg, eng, nil, nil, nil, st)
+	// Must be a safe no-op when ENABLE_SCRAPERS=false
+	srv.StartDripScheduler()
+	handler := srv.Handler()
+
+	// 1. GET /api/providers/status reports dev mode, scrapers disabled, mock live rates, and counts
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/providers/status", nil)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /api/providers/status, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	var statusBody struct {
+		AppEnv           string                      `json:"appEnv"`
+		ScrapersEnabled  bool                        `json:"scrapersEnabled"`
+		LiveRatesEnabled bool                        `json:"liveRatesEnabled"`
+		LiveRatesMode    string                      `json:"liveRatesMode"`
+		CountsByCategory map[string]int              `json:"countsByCategory"`
+		Providers        []providers.ProviderSummary `json:"providers"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &statusBody); err != nil {
+		t.Fatalf("unmarshal status: %v", err)
+	}
+	if statusBody.AppEnv != "dev" || statusBody.ScrapersEnabled {
+		t.Fatalf("unexpected env/scrapers flags: %+v", statusBody)
+	}
+	if !statusBody.LiveRatesEnabled || statusBody.LiveRatesMode != "mock" {
+		t.Fatalf("expected mock live rates enabled, got %+v", statusBody)
+	}
+	if statusBody.CountsByCategory["rental"] == 0 || statusBody.CountsByCategory["short_stay"] == 0 {
+		t.Fatalf("expected non-zero countsByCategory, got %+v", statusBody.CountsByCategory)
+	}
+
+	// Register bootstrap admin so we can test auth-gated & operator endpoints
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/register", bytes.NewBufferString(`{"email":"admin@example.com","password":"password123"}`))
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register admin failed: %d (%s)", rec.Code, rec.Body.String())
+	}
+	adminCookies := rec.Result().Cookies()
+
+	// 2. GET /api/listings (no category param) defaults to rentals ONLY (backwards compatible)
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/listings", nil)
+	for _, c := range adminCookies {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on GET /api/listings, got %d", rec.Code)
+	}
+	var rentalResp struct {
+		Category string          `json:"category"`
+		Listings []store.Listing `json:"listings"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &rentalResp)
+	if rentalResp.Category != "rental" || len(rentalResp.Listings) != seededCounts["sample_rentals"] {
+		t.Fatalf("expected %d rental listings, got category=%q count=%d", seededCounts["sample_rentals"], rentalResp.Category, len(rentalResp.Listings))
+	}
+
+	// 3. GET /api/listings?category=short_stay returns Inside Airbnb + Nuitée hotels
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/listings?category=short_stay&sources=inside_airbnb,nuitee&maxPrice=150", nil)
+	for _, c := range adminCookies {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on short_stay listings, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	var stayResp struct {
+		Category string          `json:"category"`
+		Listings []store.Listing `json:"listings"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &stayResp)
+	if stayResp.Category != "short_stay" || len(stayResp.Listings) == 0 {
+		t.Fatalf("expected non-empty short_stay listings, got %+v", stayResp)
+	}
+	foundHotel := false
+	foundAirbnb := false
+	for _, it := range stayResp.Listings {
+		if it.Category != "short_stay" {
+			t.Fatalf("unexpected non-short_stay listing returned: %+v", it)
+		}
+		if it.Source == "nuitee" {
+			foundHotel = true
+		}
+		if it.Source == "inside_airbnb" {
+			foundAirbnb = true
+			if it.PriceAmount > 150 {
+				t.Fatalf("expected airbnb price <= 150, got %d", it.PriceAmount)
+			}
+		}
+	}
+	if !foundHotel || !foundAirbnb {
+		t.Fatalf("expected both unpriced nuitee hotels (includeUnpriced default true) and inside_airbnb stays; foundHotel=%v foundAirbnb=%v", foundHotel, foundAirbnb)
+	}
+
+	// 4. All live scraping & auto-drip enable endpoints must return 403 when ENABLE_SCRAPERS=false
+	blockedEndpoints := []struct {
+		path string
+		body string
+	}{
+		{"/api/listings/scrape/spareroom", `{"postcodes":["E14"]}`},
+		{"/api/listings/sync/london", `{}`},
+		{"/api/listings/sync/radius", `{"anchors":["Canary Wharf"]}`},
+		{"/api/admin/drip", `{"enabled":true}`},
+	}
+	for _, tc := range blockedEndpoints {
+		rec = httptest.NewRecorder()
+		req = httptest.NewRequest(http.MethodPost, tc.path, bytes.NewBufferString(tc.body))
+		for _, c := range adminCookies {
+			req.AddCookie(c)
+		}
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for %s when ENABLE_SCRAPERS=false, got %d (%s)", tc.path, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 5. MockLiveRateProvider returns deterministic prices
+	mockLP := providers.NewMockLiveRateProvider()
+	rates1, err := mockLP.FetchRates(context.Background(), providers.LiveRateRequest{
+		HotelIDs: []string{"lp-o2-ic", "lp-cw-novotel"},
+		CheckIn:  "2026-12-18",
+		CheckOut: "2026-12-20",
+		Adults:   2,
+	})
+	rates2, _ := mockLP.FetchRates(context.Background(), providers.LiveRateRequest{
+		HotelIDs: []string{"lp-o2-ic", "lp-cw-novotel"},
+		CheckIn:  "2026-12-18",
+		CheckOut: "2026-12-20",
+		Adults:   2,
+	})
+	if err != nil || len(rates1) != 2 || rates1[0].PricePerNight != rates2[0].PricePerNight || rates1[0].TotalPrice != rates1[0].PricePerNight*2 {
+		t.Fatalf("unexpected deterministic mock live rates: %+v vs %+v (err=%v)", rates1, rates2, err)
+	}
+}
