@@ -362,3 +362,82 @@ ON CONFLICT(key) DO UPDATE SET
 `, key, value, now)
 	return err
 }
+
+type PostcodeSyncRecord struct {
+	Postcode     string  `json:"postcode"`
+	LastSyncedAt string  `json:"lastSyncedAt"`
+	CardsSeen    int     `json:"cardsSeen"`
+	NewSaved     int     `json:"newSaved"`
+	Lat          float64 `json:"lat,omitempty"`
+	Lon          float64 `json:"lon,omitempty"`
+}
+
+func (s *Store) RecordPostcodeSync(postcode string, cardsSeen, newSaved int) error {
+	norm := strings.ToUpper(strings.TrimSpace(postcode))
+	if norm == "" {
+		return nil
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, err := s.db.Exec(`
+INSERT INTO postcode_sync_log (postcode, last_synced_at, cards_seen, new_saved)
+VALUES (?, ?, ?, ?)
+ON CONFLICT(postcode) DO UPDATE SET
+	last_synced_at = excluded.last_synced_at,
+	cards_seen = excluded.cards_seen,
+	new_saved = excluded.new_saved
+`, norm, now, cardsSeen, newSaved)
+	return err
+}
+
+func (s *Store) ListPostcodeSyncLog() ([]PostcodeSyncRecord, error) {
+	rows, err := s.db.Query(`
+SELECT postcode, last_synced_at, cards_seen, new_saved
+FROM postcode_sync_log
+ORDER BY last_synced_at DESC
+`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]PostcodeSyncRecord, 0)
+	for rows.Next() {
+		var r PostcodeSyncRecord
+		if err := rows.Scan(&r.Postcode, &r.LastSyncedAt, &r.CardsSeen, &r.NewSaved); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// ListingPostcodeCentroids returns the average (lat, lon) per outward postcode from cached listings.
+func (s *Store) ListingPostcodeCentroids() (map[string][2]float64, error) {
+	rows, err := s.db.Query(`
+SELECT UPPER(TRIM(postcode)), AVG(lat), AVG(lon)
+FROM listings
+WHERE postcode != '' AND lat != 0 AND lon != 0
+GROUP BY UPPER(TRIM(postcode))
+`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[string][2]float64)
+	for rows.Next() {
+		var pc string
+		var lat, lon float64
+		if err := rows.Scan(&pc, &lat, &lon); err != nil {
+			return nil, err
+		}
+		// Normalize to outward code (first token before space)
+		if idx := strings.IndexByte(pc, ' '); idx > 0 {
+			pc = pc[:idx]
+		}
+		if pc != "" {
+			out[pc] = [2]float64{lat, lon}
+		}
+	}
+	return out, nil
+}

@@ -246,6 +246,13 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
 	created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS postcode_sync_log (
+	postcode TEXT PRIMARY KEY,
+	last_synced_at TEXT NOT NULL,
+	cards_seen INTEGER NOT NULL DEFAULT 0,
+	new_saved INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_tokens(user_id);
 
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);

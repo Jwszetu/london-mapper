@@ -70,6 +70,7 @@ func main() {
 	engine := router.NewEngine(snap)
 	engine.SetPolygonProvider(valhallaClient)
 	srv := api.NewServer(cfg, engine, client, googleRoutes, valhallaClient, st)
+	srv.StartDripScheduler()
 
 	addr := ":" + cfg.Port
 	httpSrv := &http.Server{

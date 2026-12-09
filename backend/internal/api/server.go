@@ -64,6 +64,11 @@ func NewServer(
 	}
 }
 
+// StartDripScheduler starts the low-noise 8-12m background London postcode sweep.
+func (s *Server) StartDripScheduler() {
+	s.syncManager.StartDripLoop()
+}
+
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
@@ -75,6 +80,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/reset-password", s.handleResetPassword)
 	mux.HandleFunc("GET /api/admin/overview", s.handleAdminOverview)
 	mux.HandleFunc("POST /api/admin/settings", s.handleAdminSettings)
+	mux.HandleFunc("POST /api/admin/drip", s.handleAdminDripToggle)
 	mux.HandleFunc("GET /api/admin/invites", s.handleListInvites)
 	mux.HandleFunc("POST /api/admin/invites", s.handleCreateInvite)
 	mux.HandleFunc("POST /api/admin/invites/{code}/revoke", s.handleRevokeInvite)
@@ -98,6 +104,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/shortlist", s.handleAddShortlist)
 	mux.HandleFunc("DELETE /api/shortlist/{stationId}", s.handleDeleteShortlist)
 	mux.HandleFunc("GET /api/listings", s.handleListListings)
+	mux.HandleFunc("GET /api/listings/freshness", s.handleListingsFreshness)
 	mux.HandleFunc("GET /api/listings/{id}/details", s.handleListingDetails)
 	mux.HandleFunc("POST /api/listings/{id}/save", s.handleSaveListing)
 	mux.HandleFunc("DELETE /api/listings/{id}/save", s.handleUnsaveListing)

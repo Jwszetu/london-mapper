@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"london-mapper/backend/internal/listings"
 	"london-mapper/backend/internal/store"
 )
 
@@ -47,6 +48,88 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		"listingTotal":           s.store.CountListings(),
 		"cachedStreetIsochrones": s.store.CountCachedIsochrones(),
 		"syncStatus":             s.syncManager.Status(),
+		"dripStatus":             s.syncManager.DripStatus(),
+	})
+}
+
+func (s *Server) handleAdminDripToggle(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireOperator(w, r); !ok {
+		return
+	}
+	var body struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	st := s.syncManager.SetDripEnabled(body.Enabled)
+	writeJSON(w, http.StatusOK, map[string]any{"dripStatus": st})
+}
+
+func (s *Server) handleListingsFreshness(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
+
+	records, err := s.store.ListPostcodeSyncLog()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	recByPostcode := make(map[string]store.PostcodeSyncRecord, len(records))
+	for _, rec := range records {
+		recByPostcode[strings.ToUpper(strings.TrimSpace(rec.Postcode))] = rec
+	}
+
+	// Build outward-postcode centroids from cached listings first, falling back to TfL stations.
+	centroids, _ := s.store.ListingPostcodeCentroids()
+	if centroids == nil {
+		centroids = make(map[string][2]float64)
+	}
+	snap := s.engine.Snapshot()
+	type acc struct {
+		latSum float64
+		lonSum float64
+		count  int
+	}
+	stationAcc := make(map[string]*acc)
+	for _, st := range snap.Stations {
+		code := strings.ToUpper(strings.TrimSpace(st.OutwardCode))
+		if code == "" || (st.Lat == 0 && st.Lon == 0) {
+			continue
+		}
+		a := stationAcc[code]
+		if a == nil {
+			a = &acc{}
+			stationAcc[code] = a
+		}
+		a.latSum += st.Lat
+		a.lonSum += st.Lon
+		a.count++
+	}
+	for code, a := range stationAcc {
+		if _, exists := centroids[code]; !exists && a.count > 0 {
+			centroids[code] = [2]float64{a.latSum / float64(a.count), a.lonSum / float64(a.count)}
+		}
+	}
+
+	out := make([]store.PostcodeSyncRecord, 0, len(listings.LondonOutwardPostcodes))
+	for _, pc := range listings.LondonOutwardPostcodes {
+		coord, hasCoord := centroids[pc]
+		if !hasCoord {
+			continue
+		}
+		rec := recByPostcode[pc]
+		rec.Postcode = pc
+		rec.Lat = coord[0]
+		rec.Lon = coord[1]
+		out = append(out, rec)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"postcodes":  out,
+		"dripStatus": s.syncManager.DripStatus(),
 	})
 }
 
