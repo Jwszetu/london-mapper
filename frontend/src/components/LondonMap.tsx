@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { LocateFixed } from 'lucide-react';
-import Map, { Marker, NavigationControl, useControl } from 'react-map-gl/maplibre';
+import { LocateFixed, Minus, Plus } from 'lucide-react';
+import Map, { Marker, useControl } from 'react-map-gl/maplibre';
 import type { MapRef } from 'react-map-gl/maplibre';
 import { MapboxOverlay } from '@deck.gl/mapbox';
 import type { MapboxOverlayProps } from '@deck.gl/mapbox';
@@ -184,6 +184,14 @@ export function LondonMap({
       duration: 650,
       essential: true,
     });
+  }
+
+  function handleZoomIn() {
+    mapRef.current?.zoomIn({ duration: 220 });
+  }
+
+  function handleZoomOut() {
+    mapRef.current?.zoomOut({ duration: 220 });
   }
 
   const usedEdgeKeys = useMemo(() => {
@@ -505,7 +513,6 @@ export function LondonMap({
         cursor={hoverInfo ? 'pointer' : 'grab'}
         onZoom={(e) => setZoom(e.viewState.zoom)}
       >
-        <NavigationControl position="bottom-right" />
         <DeckOverlay layers={layers} interleaved={false} />
 
         {showListings &&
@@ -771,16 +778,40 @@ export function LondonMap({
         </div>
       )}
 
-      {/* Recenter London button aligned right above the bottom-right zoom/compass controls */}
-      <button
-        type="button"
-        onClick={handleRecenterLondon}
-        title="Recenter on London"
-        aria-label="Recenter map on London"
-        className="pointer-events-auto absolute bottom-[108px] right-[10px] z-20 inline-flex h-[29px] w-[29px] items-center justify-center rounded-[4px] border border-slate-300/90 bg-white text-slate-700 shadow-sm transition hover:bg-slate-50 hover:text-teal-700 focus-visible:outline-2 focus-visible:outline-teal-700"
+      {/* Unified map controls (Zoom In, Zoom Out, Recenter London) */}
+      <div
+        role="group"
+        aria-label="Map navigation controls"
+        className="pointer-events-auto absolute bottom-11 right-3 z-20 flex flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white/94 shadow-lg backdrop-blur-md"
       >
-        <LocateFixed className="h-4 w-4" aria-hidden="true" />
-      </button>
+        <button
+          type="button"
+          onClick={handleZoomIn}
+          title="Zoom in"
+          aria-label="Zoom in"
+          className="inline-flex h-8 w-8 items-center justify-center border-b border-slate-200/80 text-slate-700 transition hover:bg-slate-50 hover:text-teal-700 focus-visible:outline-2 focus-visible:outline-teal-700"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={handleZoomOut}
+          title="Zoom out"
+          aria-label="Zoom out"
+          className="inline-flex h-8 w-8 items-center justify-center border-b border-slate-200/80 text-slate-700 transition hover:bg-slate-50 hover:text-teal-700 focus-visible:outline-2 focus-visible:outline-teal-700"
+        >
+          <Minus className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={handleRecenterLondon}
+          title="Recenter on London"
+          aria-label="Recenter map on London"
+          className="inline-flex h-8 w-8 items-center justify-center text-slate-700 transition hover:bg-slate-50 hover:text-teal-700 focus-visible:outline-2 focus-visible:outline-teal-700"
+        >
+          <LocateFixed className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }
