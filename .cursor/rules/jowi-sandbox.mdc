@@ -1,0 +1,24 @@
+---
+description: Sandbox context for .jowi ideas — separate from repo production rules
+globs: .jowi/**
+alwaysApply: false
+---
+
+# Jowi sandbox
+
+When working under `.jowi/`, read repo-root [`AGENTS.md`](../../AGENTS.md) (§ Documentation and planning artifacts), [`.jowi/AGENTS.md`](../../.jowi/AGENTS.md), and stay scoped to **one idea** at a time.
+
+1. Find the idea under `ideas/{workshop,draft,ongoing,completed,archived}/` — see [`ideas/README.md`](../../.jowi/ideas/README.md). `workshop/` is one `.md` per notion; other tiers use `<name>/` folders.
+2. Default focus: **`ideas/ongoing/`** unless the user names another idea or tier.
+3. Read that idea's `README.md` (tier + internal stage).
+4. Do not mix specs across ideas.
+5. Idea **phases** are a development/test order. Default production is **one commit set / Docker Compose deploy** after in-scope slices are done — not staggered installs unless the user asks. See [`.jowi/AGENTS.md`](../../.jowi/AGENTS.md) § Phases vs production release.
+
+- **Canonical truth:** `docs/`, tracked source, tests
+- **Implementing:** repo-root `AGENTS.md` + `docs/architecture-and-data.md`
+
+**Workshop capture:** single file at `ideas/workshop/<slug>.md` only — **never** `docs/workshops/` or other tracked paths. Update `ideas/workshop/README.md` index.
+
+Do not cite `.jowi/` as official behavior without confirming against tracked docs and code.
+
+**Brainstorm:** user owns `brainstorm/README.md` above `---`; write agent synthesis to `collab-notes.md` (or similar). Only add `---` to mark where the user stopped — do not rewrite their brainstorm.
