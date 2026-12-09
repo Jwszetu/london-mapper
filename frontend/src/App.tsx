@@ -144,7 +144,14 @@ export default function App() {
   });
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [authModalReason, setAuthModalReason] = useState<string | null>(null);
-  const [adminOpen, setAdminOpen] = useState<boolean>(false);
+  const [authChecked, setAuthChecked] = useState<boolean>(false);
+  const [adminOpen, setAdminOpen] = useState<boolean>(() => {
+    try {
+      return window.location.pathname === '/admin';
+    } catch {
+      return false;
+    }
+  });
   const [savedFilters, setSavedFilters] = useState<SavedFilterPreset[]>([]);
   const [activeMapperPresetId, setActiveMapperPresetId] = useState<string | null>(null);
   const [activeSpareRoomPresetId, setActiveSpareRoomPresetId] = useState<string | null>(null);
@@ -285,7 +292,10 @@ export default function App() {
               setSavedFilters([]);
             }
           })
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => {
+            if (!signal?.aborted) setAuthChecked(true);
+          });
       })
       .catch(() => {
         // Go backend not running yet — keep dummy dataset seamlessly
@@ -950,6 +960,92 @@ export default function App() {
     }
   }
 
+  const navigateToAdmin = useCallback(() => {
+    try {
+      if (window.location.pathname !== '/admin') {
+        window.history.pushState({ view: 'admin' }, '', '/admin');
+      }
+    } catch {
+      // Ignore history API errors
+    }
+    setAdminOpen(true);
+  }, []);
+
+  const navigateToMap = useCallback(() => {
+    try {
+      if (window.location.pathname === '/admin') {
+        window.history.pushState({ view: 'map' }, '', '/');
+      }
+    } catch {
+      // Ignore history API errors
+    }
+    setAdminOpen(false);
+  }, []);
+
+  // Keep /admin route synced with browser Back/Forward buttons and document title
+  useEffect(() => {
+    const onPopState = () => {
+      setAdminOpen(window.location.pathname === '/admin');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    document.title = adminOpen ? 'Admin Control Panel | London Mapper' : 'London Mapper';
+  }, [adminOpen]);
+
+  // Top-level /admin page: completely unmounts the WebGL map canvas so scrolling is 100% native
+  if (adminOpen) {
+    if (currentUser && (currentUser.isAdmin || currentUser.isOperator)) {
+      return (
+        <AdminPage
+          currentUser={currentUser}
+          syncStatus={syncStatus}
+          reachableStationCount={isochrone.reachableStations.length}
+          onStartRadiusSync={handleStartRadiusSync}
+          onStartLondonSync={handleStartLondonSync}
+          onStopSync={handleStopSync}
+          onListingsChanged={() => {
+            fetchListings(Boolean(spareRoomFilters.includeGone))
+              .then(setListings)
+              .catch(() => {});
+            fetchListings({ category: 'short_stay', includeUnpriced: true, limit: 2000 })
+              .then(setStayListings)
+              .catch(() => {});
+            fetchProvidersStatus().then(setProviderStatus).catch(() => {});
+          }}
+          onInviteOnlyChanged={setInviteRequired}
+          onClose={navigateToMap}
+        />
+      );
+    }
+
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4 text-slate-900">
+        <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+          <h1 className="text-base font-bold text-slate-900">
+            {!authChecked ? 'Loading Admin Panel…' : 'Admin Access Required'}
+          </h1>
+          <p className="mt-1.5 text-xs text-slate-500">
+            {!authChecked
+              ? 'Checking your session permissions.'
+              : 'Sign in with an admin or operator account from the map to access this page.'}
+          </p>
+          {authChecked && (
+            <button
+              type="button"
+              onClick={navigateToMap}
+              className="mt-4 inline-flex min-h-9 items-center justify-center rounded-xl bg-teal-700 px-4 text-xs font-semibold text-white hover:bg-teal-800"
+            >
+              Back to Map
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-slate-100">
       {/* Isolated stacking context keeps all map tiles, deck.gl layers, and pins strictly below HUD panels */}
@@ -1324,7 +1420,7 @@ export default function App() {
             }
             onCreateGroup={handleCreateListingGroup}
             onDeleteGroup={handleDeleteListingGroup}
-            onOpenAdmin={currentUser.isAdmin || currentUser.isOperator ? () => setAdminOpen(true) : undefined}
+            onOpenAdmin={currentUser.isAdmin || currentUser.isOperator ? navigateToAdmin : undefined}
             onLogout={handleLogout}
           />
         ) : (
@@ -1380,29 +1476,6 @@ export default function App() {
         onClose={() => setSelectedListingId(null)}
         onInspectNearestStation={handleInspectNearestStationByName}
       />
-
-      {/* Admin / Operator Control Panel Page */}
-      {adminOpen && currentUser && (currentUser.isAdmin || currentUser.isOperator) && (
-        <AdminPage
-          currentUser={currentUser}
-          syncStatus={syncStatus}
-          reachableStationCount={isochrone.reachableStations.length}
-          onStartRadiusSync={handleStartRadiusSync}
-          onStartLondonSync={handleStartLondonSync}
-          onStopSync={handleStopSync}
-          onListingsChanged={() => {
-            fetchListings(Boolean(spareRoomFilters.includeGone))
-              .then(setListings)
-              .catch(() => {});
-            fetchListings({ category: 'short_stay', includeUnpriced: true, limit: 2000 })
-              .then(setStayListings)
-              .catch(() => {});
-            fetchProvidersStatus().then(setProviderStatus).catch(() => {});
-          }}
-          onInviteOnlyChanged={setInviteRequired}
-          onClose={() => setAdminOpen(false)}
-        />
-      )}
 
       {/* User Account Sign-In / Register / Password Reset Modal */}
       <AuthModal

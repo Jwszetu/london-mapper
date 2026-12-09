@@ -378,9 +378,9 @@ export function AdminPage({
   }
 
   return (
-    <div className="fixed inset-0 z-40 overflow-y-auto bg-slate-100 text-slate-900">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 backdrop-blur-md">
+    <div className="min-h-screen bg-slate-100 text-slate-900">
+      {/* Standalone Page Header (no map canvas mounted underneath) */}
+      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-3.5">
           <div className="flex items-center gap-3">
             <button

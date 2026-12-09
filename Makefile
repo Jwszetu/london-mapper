@@ -26,8 +26,8 @@ dev-logs:
 
 deploy-env:
 	@test -f .env || (echo "Error: local .env not found" && exit 1)
-	rsync -avz --chmod=F600 .env $(HOST):$(REMOTE_DIR)/.env
-	ssh $(HOST) "cd $(REMOTE_DIR) && docker compose up -d backend"
+	rsync -avz .env $(HOST):$(REMOTE_DIR)/.env
+	ssh $(HOST) "chmod 600 $(REMOTE_DIR)/.env && cd $(REMOTE_DIR) && docker compose up -d backend"
 	@echo "Synced .env and reloaded backend on $(HOST)."
 
 status:
