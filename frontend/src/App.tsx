@@ -806,7 +806,8 @@ export default function App() {
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-slate-100">
-      <main className="h-full w-full" aria-label="London reverse commute map">
+      {/* Isolated stacking context keeps all map tiles, deck.gl layers, and pins strictly below HUD panels */}
+      <main className="relative z-0 isolate h-full w-full" aria-label="London reverse commute map">
         <LondonMap
           stations={stations}
           segments={segments}
