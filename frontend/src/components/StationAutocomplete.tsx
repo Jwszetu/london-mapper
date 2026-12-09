@@ -10,6 +10,7 @@ interface StationAutocompleteProps {
   selectedLabel: string;
   selectedStationId: string;
   isBackendLive: boolean;
+  compact?: boolean;
   onSelectStation: (station: Station) => void;
   onSelectAddress: (addr: GeocodeResult) => void;
 }
@@ -24,6 +25,7 @@ export function StationAutocomplete({
   selectedLabel,
   selectedStationId,
   isBackendLive,
+  compact = false,
   onSelectStation,
   onSelectAddress,
 }: StationAutocompleteProps) {
@@ -130,12 +132,14 @@ export function StationAutocomplete({
 
   return (
     <div ref={containerRef} className="relative">
-      <label
-        htmlFor={inputId}
-        className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500"
-      >
-        Destination (Station, Address, or Postcode)
-      </label>
+      {!compact && (
+        <label
+          htmlFor={inputId}
+          className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500"
+        >
+          Destination (Station, Address, or Postcode)
+        </label>
+      )}
 
       <div className="relative flex items-center">
         <Search
@@ -146,6 +150,7 @@ export function StationAutocomplete({
           id={inputId}
           type="text"
           role="combobox"
+          aria-label={compact ? 'Destination station, address, or postcode' : undefined}
           aria-autocomplete="list"
           aria-expanded={isOpen}
           aria-controls={listboxId}
@@ -163,8 +168,10 @@ export function StationAutocomplete({
             setActiveIndex(0);
           }}
           onKeyDown={handleKeyDown}
-          placeholder="e.g. King's Cross, EC2N 4AG, 100 Bishopsgate..."
-          className="min-h-10 w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-8 text-sm font-medium text-slate-900 shadow-xs transition placeholder:text-slate-400 focus:border-teal-600 focus:outline-2 focus:outline-teal-600/20"
+          placeholder={compact ? 'Destination station, postcode, or address...' : "e.g. King's Cross, EC2N 4AG, 100 Bishopsgate..."}
+          className={`w-full rounded-lg border border-slate-200 bg-white pl-9 pr-8 font-medium text-slate-900 shadow-xs transition placeholder:text-slate-400 focus:border-teal-600 focus:outline-2 focus:outline-teal-600/20 ${
+            compact ? 'h-9 py-1.5 text-xs' : 'min-h-10 py-2 text-sm'
+          }`}
         />
         {query && (
           <button

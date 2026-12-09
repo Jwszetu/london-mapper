@@ -1,14 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bookmark,
-  ChevronDown,
-  ChevronUp,
-  LogIn,
-  Plus,
-  RefreshCw,
-  X,
-} from 'lucide-react';
-import {
   LINE_BY_ID as DUMMY_LINE_BY_ID,
   NETWORK_SEGMENTS as DUMMY_SEGMENTS,
   STATIONS as DUMMY_STATIONS,
@@ -74,22 +65,22 @@ import {
   filterStaysInBands,
 } from './utils/listingFilter';
 import type { MatchedListing } from './utils/listingFilter';
-import { StationAutocomplete } from './components/StationAutocomplete';
-import { TimeSlider } from './components/TimeSlider';
-import { ChangesSlider } from './components/ChangesSlider';
+import {
+  filterListingsInBounds,
+  sortMatchedListings,
+} from './utils/listingSort';
+import type { ListingSortOption, MapBounds } from './utils/listingSort';
 import { LondonMap } from './components/LondonMap';
 import { DrilldownDrawer } from './components/DrilldownDrawer';
 import { MapLegend } from './components/MapLegend';
-import { SettingsPopover } from './components/SettingsPopover';
-import { CommuteTimeControl } from './components/CommuteTimeControl';
-import { ModePillbox } from './components/ModePillbox';
-import { SpareRoomFiltersPanel } from './components/SpareRoomFiltersPanel';
-import { StayFiltersPanel } from './components/StayFiltersPanel';
+import { SpareRoomFiltersPanel, countActiveFilters } from './components/SpareRoomFiltersPanel';
+import { StayFiltersPanel, countActiveStayFilters } from './components/StayFiltersPanel';
 import { ListingModal } from './components/ListingModal';
 import { AuthModal } from './components/AuthModal';
-import { UserProfileMenu } from './components/UserProfileMenu';
 import { AdminPage } from './components/AdminPage';
-import { LogoMark } from './components/LogoMark';
+import { TopCommuteBar } from './components/TopCommuteBar';
+import { ResultsPanel } from './components/ResultsPanel';
+import { FiltersSidebar, RIGHT_SIDEBAR_WIDTH_PX } from './components/FiltersSidebar';
 import type { CommuteDirection, DayType } from './components/CommuteTimeControl';
 import type { IsochroneResponse, NetworkSegment, Station, TransitLine } from './types/transit';
 
@@ -118,10 +109,45 @@ export default function App() {
   const [hiddenBandIndices, setHiddenBandIndices] = useState<Set<number>>(() => new Set());
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [hoveredStationId, setHoveredStationId] = useState<string | null>(null);
-  const [mapperExpanded, setMapperExpanded] = useState<boolean>(true);
+  const [hoveredListingId, setHoveredListingId] = useState<string | null>(null);
+  const [mapBounds, setMapBounds] = useState<MapBounds | null>(null);
+  const [sortBy, setSortBy] = useState<ListingSortOption>('band_price');
+  const [leftSidebarOpen, setLeftSidebarOpen] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('london-mapper:left-sidebar-open');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [rightSidebarOpen, setRightSidebarOpen] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('london-mapper:right-sidebar-open');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+
+  const handleToggleLeftSidebar = useCallback((next: boolean) => {
+    setLeftSidebarOpen(next);
+    try {
+      window.localStorage.setItem('london-mapper:left-sidebar-open', String(next));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleToggleRightSidebar = useCallback((next: boolean) => {
+    setRightSidebarOpen(next);
+    try {
+      window.localStorage.setItem('london-mapper:right-sidebar-open', String(next));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   const [backendIsochrone, setBackendIsochrone] = useState<IsochroneResponse | null>(null);
-  const [isConnecting, setIsConnecting] = useState<boolean>(false);
   const [usage, setUsage] = useState<UsagePayload | null>(null);
   const [shortlist, setShortlist] = useState<ShortlistItem[]>([]);
 
@@ -156,8 +182,6 @@ export default function App() {
   const [activeMapperPresetId, setActiveMapperPresetId] = useState<string | null>(null);
   const [activeSpareRoomPresetId, setActiveSpareRoomPresetId] = useState<string | null>(null);
   const [activeCoupledPresetId, setActiveCoupledPresetId] = useState<string | null>(null);
-  const [addingPreset, setAddingPreset] = useState<boolean>(false);
-  const [newPresetName, setNewPresetName] = useState<string>('');
   const hydratedUserIdRef = useRef<string | null>(null);
   const stationsRef = useRef<Station[]>(stations);
   stationsRef.current = stations;
@@ -262,7 +286,6 @@ export default function App() {
   );
 
   const connectToBackend = useCallback((signal?: AbortSignal) => {
-    setIsConnecting(true);
     fetchNetwork(signal)
       .then((net) => {
         if (net.stations.length === 0) return;
@@ -299,9 +322,6 @@ export default function App() {
       })
       .catch(() => {
         // Go backend not running yet — keep dummy dataset seamlessly
-      })
-      .finally(() => {
-        setIsConnecting(false);
       });
   }, [hydrateUserSession]);
 
@@ -1046,419 +1066,275 @@ export default function App() {
     );
   }
 
+  // Map-viewport-driven sorted results list (map = top-level citizen)
+  const effectiveSortBy: ListingSortOption =
+    mode === 'short_stay' && sortBy === 'newest'
+      ? 'band_price'
+      : mode === 'rental' && sortBy === 'rating_desc'
+        ? 'band_price'
+        : sortBy;
+
+  const viewportListings = useMemo(() => {
+    const inBounds = filterListingsInBounds(matchedListings, mapBounds);
+    return sortMatchedListings(inBounds, effectiveSortBy);
+  }, [matchedListings, mapBounds, effectiveSortBy]);
+
+  const activeRightFilterCount =
+    mode === 'rental'
+      ? countActiveFilters(spareRoomFilters)
+      : countActiveStayFilters(stayFilters);
+
+  const rightOffsetPx = inspectedStation || rightSidebarOpen ? RIGHT_SIDEBAR_WIDTH_PX : 0;
+
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-slate-100">
-      {/* Isolated stacking context keeps all map tiles, deck.gl layers, and pins strictly below HUD panels */}
-      <main className="relative z-0 isolate h-full w-full" aria-label="London reverse commute map">
-        <LondonMap
-          stations={stations}
-          segments={segments}
-          stationById={stationById}
-          lineById={lineById}
-          isochrone={isochrone}
-          visibleBands={visibleBands}
-          matchedListings={matchedListings}
-          showListings={showListings}
-          showFreshness={mode === 'rental' && showFreshness}
-          freshnessPostcodes={freshnessPostcodes}
-          selectedListingId={selectedListingId}
-          hoveredStationId={hoveredStationId}
-          inspectedStationId={inspectedStationId}
-          onHoverStation={setHoveredStationId}
-          onInspectStation={(st) => runStationDrilldown(st.id)}
-          onSelectListing={(m) => setSelectedListingId(m.listing.id)}
-        />
-      </main>
-
-      {/* Left-Hand Floating HUD Stack: Mode Pillbox + London Mapper + Active Mode Filters */}
-      <aside
-        aria-label="Search and filter controls"
-        className="pointer-events-none absolute left-4 top-4 z-20 flex max-h-[calc(100vh-2rem)] w-[min(calc(100vw-2rem),22.5rem)] flex-col gap-2.5"
-      >
-        <ModePillbox
-          mode={mode}
-          rentalCount={currentUser ? listings.length : providerStatus?.countsByCategory?.rental}
-          stayCount={currentUser ? stayListings.length : providerStatus?.countsByCategory?.short_stay}
-          onChangeMode={handleChangeMode}
-        />
-
-        {/* Card 1: Collapsible London Mapper */}
-        <section
-          aria-label="London Mapper commute controls"
-          className="pointer-events-auto flex shrink-0 flex-col rounded-2xl border border-slate-200/90 bg-white/94 shadow-xl backdrop-blur-md"
-        >
-          <div className={`px-4 py-3 ${mapperExpanded ? 'border-b border-slate-200/80' : ''}`}>
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setMapperExpanded((v) => !v)}
-                aria-expanded={mapperExpanded}
-                className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-teal-700"
-              >
-                <LogoMark className="h-7 w-7 shrink-0 shadow-xs" />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <h1 className="text-sm font-bold tracking-tight text-slate-900">
-                      London Mapper
-                    </h1>
-                    <span className="font-mono text-[10px] font-semibold tabular-nums text-teal-800">
-                      {isochrone.reachableStations.length} stns
-                    </span>
-                  </div>
-                  <p className="truncate text-[11px] text-slate-500">
-                    {mapperExpanded
-                      ? dataSource === 'dummy'
-                        ? 'Reverse Tube · Dummy data'
-                        : `TfL Network (${dataSource})`
-                      : `${customDestination ? customDestination.label : selectedStation.name} · ${maxMinutes}m`}
-                  </p>
-                </div>
-              </button>
-
-              <div className="flex shrink-0 items-center gap-1">
-                {dataSource === 'dummy' && (
-                  <button
-                    type="button"
-                    onClick={() => connectToBackend()}
-                    disabled={isConnecting}
-                    title="Retry connecting to Go backend"
-                    aria-label="Retry connecting to Go backend"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-700 transition hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-teal-700 disabled:opacity-50"
-                  >
-                    <RefreshCw
-                      className={`h-3.5 w-3.5 ${isConnecting ? 'animate-spin' : ''}`}
-                      aria-hidden="true"
-                    />
-                  </button>
-                )}
-                <SettingsPopover
-                  useGoogleRoutes={useGoogleRoutes}
-                  onToggleGoogleRoutes={handleToggleGoogleRoutes}
-                  usage={usage}
-                />
-                <button
-                  type="button"
-                  onClick={() => setMapperExpanded((v) => !v)}
-                  title={mapperExpanded ? 'Collapse London Mapper' : 'Expand London Mapper'}
-                  aria-label={mapperExpanded ? 'Collapse London Mapper' : 'Expand London Mapper'}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800 focus-visible:outline-2 focus-visible:outline-teal-700"
-                >
-                  {mapperExpanded ? (
-                    <ChevronUp className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4" aria-hidden="true" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {mapperExpanded && usage && (
-              <div className="mt-2 flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1 text-[10px] text-slate-600">
-                <span>
-                  Street Shapes (Valhalla):{' '}
-                  <strong className={usage.valhallaHealthy ? 'text-emerald-700' : 'text-slate-500'}>
-                    {usage.valhallaHealthy ? 'OSM Streets Active' : 'Grid Fallback'}
-                  </strong>
-                </span>
-                {typeof usage.cachedStreetIsochrones === 'number' && usage.cachedStreetIsochrones > 0 && (
-                  <span className="font-mono tabular-nums text-slate-500">
-                    {usage.cachedStreetIsochrones} cached
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-
-          {mapperExpanded && (
-            <div className="space-y-3.5 px-4 py-3.5">
-              <StationAutocomplete
-                stations={stations}
-                lineById={lineById}
-                selectedLabel={customDestination ? customDestination.label : selectedStation.name}
-                selectedStationId={customDestination ? '' : selectedStation.id}
-                isBackendLive={dataSource !== 'dummy'}
-                onSelectStation={handleSelectStation}
-                onSelectAddress={handleSelectAddress}
-              />
-
-              <CommuteTimeControl
-                direction={commuteDirection}
-                time={commuteTime}
-                dayType={dayType}
-                onChangeDirection={(dir) => {
-                  setCommuteDirection(dir);
-                  if (inspectedStationId) {
-                    const nextTime =
-                      dir === 'Departing' && commuteTime === '09:00'
-                        ? '17:30'
-                        : dir === 'Arriving' && commuteTime === '17:30'
-                          ? '09:00'
-                          : commuteTime;
-                    runStationDrilldown(inspectedStationId, undefined, { direction: dir, time: nextTime });
-                  }
-                }}
-                onChangeTime={(t) => {
-                  setCommuteTime(t);
-                  if (inspectedStationId) {
-                    runStationDrilldown(inspectedStationId, undefined, { time: t });
-                  }
-                }}
-                onChangeDayType={(d) => {
-                  setDayType(d);
-                  if (inspectedStationId) {
-                    runStationDrilldown(inspectedStationId, undefined, { day: d });
-                  }
-                }}
-              />
-
-              <TimeSlider
-                value={maxMinutes}
-                isPlaying={isPlaying}
-                onChange={(m) => {
-                  setIsPlaying(false);
-                  setMaxMinutes(m);
-                }}
-                onTogglePlay={() => setIsPlaying((p) => !p)}
-              />
-
-              <ChangesSlider value={maxChanges} onChange={setMaxChanges} />
-
-              {/* Saved London Mapper Commute Filters */}
-              {dataSource !== 'dummy' && (
-                <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700">
-                      <Bookmark className="h-3 w-3 text-teal-700" aria-hidden="true" />
-                      Saved Commute Filters
-                    </span>
-                    {currentUser ? (
-                      <button
-                        type="button"
-                        onClick={() => setAddingPreset((v) => !v)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
-                      >
-                        <Plus className="h-3 w-3" aria-hidden="true" />
-                        Save current
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openAuthModal('Sign in to save named London Mapper commute filters.')
-                        }
-                        className="text-[10px] font-semibold text-teal-700 hover:underline"
-                      >
-                        Sign in to save
-                      </button>
-                    )}
-                  </div>
-
-                  {currentUser && mapperPresets.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {mapperPresets.map((preset) => {
-                        const isActive = activeMapperPresetId === preset.id;
-                        return (
-                          <div key={preset.id} className="inline-flex items-center">
-                            <button
-                              type="button"
-                              onClick={() => handleApplyMapperPreset(preset)}
-                              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition ${
-                                isActive
-                                  ? 'border-teal-700 bg-teal-700 text-white'
-                                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                              }`}
-                            >
-                              {preset.name}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteFilterPreset(preset.id)}
-                              aria-label={`Delete saved commute filter ${preset.name}`}
-                              className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-slate-400 hover:bg-slate-200 hover:text-slate-700"
-                            >
-                              <X className="h-2.5 w-2.5" aria-hidden="true" />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {currentUser && mapperPresets.length === 0 && !addingPreset && (
-                    <p className="mt-1 text-[10px] text-slate-400">
-                      Save your destination &amp; travel time presets here, then couple with SpareRoom filters in your profile.
-                    </p>
-                  )}
-
-                  {addingPreset && currentUser && (
-                    <form
-                      className="mt-2 flex items-center gap-1.5 border-t border-slate-200/70 pt-2"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const trimmed = newPresetName.trim();
-                        if (!trimmed) return;
-                        void handleSaveMapperPreset(trimmed);
-                        setNewPresetName('');
-                        setAddingPreset(false);
-                      }}
-                    >
-                      <input
-                        type="text"
-                        value={newPresetName}
-                        onChange={(e) => setNewPresetName(e.target.value)}
-                        placeholder="Preset name (e.g. King's Cross 30m)"
-                        className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-900 focus:border-teal-600 focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        className="rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-teal-800"
-                      >
-                        Save
-                      </button>
-                    </form>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-
-        {/* Card 2: Active Mode Filters (Rentals vs Unified Short Stays) */}
-        {mode === 'rental' ? (
-          <SpareRoomFiltersPanel
-            currentUser={currentUser}
-            filters={spareRoomFilters}
-            showListings={showListings}
-            showFreshness={showFreshness}
-            inRadiusCount={matchedListings.length}
-            totalCount={listings.length}
-            isBackendLive={dataSource !== 'dummy'}
-            groups={listingGroups}
-            savedListings={savedListings}
-            savedSpareRoomFilters={spareroomPresets}
-            activeSpareRoomPresetId={activeSpareRoomPresetId}
-            onChangeFilters={setSpareRoomFilters}
-            onResetFilters={() => {
-              setSpareRoomFilters({});
-              setActiveSpareRoomPresetId(null);
-              setActiveCoupledPresetId(null);
-            }}
-            onToggleShow={setShowListings}
-            onToggleFreshness={setShowFreshness}
-            onCreateGroup={handleCreateListingGroup}
-            onDeleteGroup={handleDeleteListingGroup}
-            onSaveSpareRoomPreset={handleSaveSpareRoomPreset}
-            onApplySpareRoomPreset={handleApplySpareRoomPreset}
-            onDeleteSpareRoomPreset={handleDeleteFilterPreset}
-            onRequestAuth={openAuthModal}
-          />
-        ) : (
-          <StayFiltersPanel
-            currentUser={currentUser}
-            filters={stayFilters}
-            showListings={showListings}
-            inRadiusCount={matchedListings.length}
-            totalCount={stayListings.length}
-            destinationName={customDestination ? customDestination.label : isochrone.destination.name}
-            destinationLat={customDestination ? customDestination.lat : isochrone.destination.lat}
-            destinationLon={customDestination ? customDestination.lon : isochrone.destination.lon}
-            bookingAffiliateId={providerStatus?.bookingAffiliateId}
-            airbnbProvider={airbnbProvider}
-            liveRatesEnabled={providerStatus?.liveRatesEnabled}
-            liveRatesMode={providerStatus?.liveRatesMode}
-            nuiteeInRadiusCount={nuiteeInRadiusIds.length}
-            liveRatesLoadedCount={Object.keys(liveRatesById).length}
-            liveRatesLoading={liveRatesLoading}
-            liveRatesError={liveRatesError}
-            groups={listingGroups}
-            savedListings={savedListings}
-            onChangeFilters={setStayFilters}
-            onResetFilters={() => setStayFilters(createDefaultStayFilters())}
-            onToggleShow={setShowListings}
-            onFetchLiveRates={() => void handleFetchLiveHotelRates()}
-            onCreateGroup={handleCreateListingGroup}
-            onDeleteGroup={handleDeleteListingGroup}
-            onCreateClip={handleCreateUserClip}
-            onRequestAuth={openAuthModal}
-          />
-        )}
-      </aside>
-
-      {/* Map Travel Time Key */}
-      <MapLegend
-        bands={isochrone.isochroneBands.features.map((f) => f.properties)}
-        hiddenBandIndices={hiddenBandIndices}
-        onToggleBand={handleToggleBand}
-        onShowAllBands={() => setHiddenBandIndices(new Set())}
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-100">
+      {/* Top Commute Command Bar — drives the map, list, and filters below */}
+      <TopCommuteBar
+        mode={mode}
+        rentalCount={
+          currentUser ? listings.length : (providerStatus?.countsByCategory?.rental ?? 0)
+        }
+        stayCount={
+          currentUser ? stayListings.length : (providerStatus?.countsByCategory?.short_stay ?? 0)
+        }
+        onChangeMode={handleChangeMode}
+        stations={stations}
+        lineById={lineById}
+        selectedLabel={customDestination ? customDestination.label : selectedStation.name}
+        selectedStationId={customDestination ? '' : selectedStation.id}
+        isBackendLive={dataSource !== 'dummy'}
+        onSelectStation={handleSelectStation}
+        onSelectAddress={handleSelectAddress}
+        maxMinutes={maxMinutes}
+        isPlaying={isPlaying}
+        onChangeMaxMinutes={(m) => {
+          setIsPlaying(false);
+          setMaxMinutes(m);
+        }}
+        onTogglePlay={() => setIsPlaying((p) => !p)}
+        maxChanges={maxChanges}
+        onChangeMaxChanges={setMaxChanges}
+        commuteDirection={commuteDirection}
+        commuteTime={commuteTime}
+        dayType={dayType}
+        onChangeDirection={(dir) => {
+          setCommuteDirection(dir);
+          if (inspectedStationId) {
+            const nextTime =
+              dir === 'Departing' && commuteTime === '09:00'
+                ? '17:30'
+                : dir === 'Arriving' && commuteTime === '17:30'
+                  ? '09:00'
+                  : commuteTime;
+            runStationDrilldown(inspectedStationId, undefined, { direction: dir, time: nextTime });
+          }
+        }}
+        onChangeTime={(t) => {
+          setCommuteTime(t);
+          if (inspectedStationId) {
+            runStationDrilldown(inspectedStationId, undefined, { time: t });
+          }
+        }}
+        onChangeDayType={(d) => {
+          setDayType(d);
+          if (inspectedStationId) {
+            runStationDrilldown(inspectedStationId, undefined, { day: d });
+          }
+        }}
+        useGoogleRoutes={useGoogleRoutes}
+        onToggleGoogleRoutes={handleToggleGoogleRoutes}
+        usage={usage}
+        currentUser={currentUser}
+        mapperPresets={mapperPresets}
+        spareroomPresets={spareroomPresets}
+        coupledPresets={coupledPresets}
+        activeMapperPresetId={activeMapperPresetId}
+        activeSpareRoomPresetId={activeSpareRoomPresetId}
+        activeCoupledPresetId={activeCoupledPresetId}
+        groups={listingGroups}
+        savedListings={savedListings}
+        selectedGroupId={spareRoomFilters.selectedGroupId}
+        onSaveMapperPreset={handleSaveMapperPreset}
+        onApplyMapperPreset={handleApplyMapperPreset}
+        onApplySpareRoomPreset={handleApplySpareRoomPreset}
+        onApplyCoupledPreset={handleApplyCoupledPreset}
+        onCreateCoupledPreset={handleCreateCoupledPreset}
+        onDeletePreset={handleDeleteFilterPreset}
+        onSelectGroup={(groupId) =>
+          setSpareRoomFilters((prev) => ({
+            ...prev,
+            selectedGroupId: groupId,
+            onlySaved: groupId ? true : false,
+          }))
+        }
+        onCreateGroup={handleCreateListingGroup}
+        onDeleteGroup={handleDeleteListingGroup}
+        onOpenAuth={openAuthModal}
+        onOpenAdmin={
+          currentUser && (currentUser.isAdmin || currentUser.isOperator)
+            ? navigateToAdmin
+            : undefined
+        }
+        onLogout={handleLogout}
       />
 
-      {/* Top-Right Expandable User Profile / Sign-in Pill (yields to Route Details Drawer) */}
-      {!inspectedStation && dataSource !== 'dummy' && (
-        currentUser ? (
-          <UserProfileMenu
-            user={currentUser}
-            mapperPresets={mapperPresets}
-            spareroomPresets={spareroomPresets}
-            coupledPresets={coupledPresets}
-            activeMapperPresetId={activeMapperPresetId}
-            activeSpareRoomPresetId={activeSpareRoomPresetId}
-            activeCoupledPresetId={activeCoupledPresetId}
-            groups={listingGroups}
-            savedListings={savedListings}
-            selectedGroupId={spareRoomFilters.selectedGroupId}
-            onApplyMapperPreset={handleApplyMapperPreset}
-            onApplySpareRoomPreset={handleApplySpareRoomPreset}
-            onApplyCoupledPreset={handleApplyCoupledPreset}
-            onCreateCoupledPreset={handleCreateCoupledPreset}
-            onDeletePreset={handleDeleteFilterPreset}
-            onSelectGroup={(groupId) =>
-              setSpareRoomFilters((prev) => ({
-                ...prev,
-                selectedGroupId: groupId,
-                onlySaved: groupId ? true : false,
-              }))
-            }
-            onCreateGroup={handleCreateListingGroup}
-            onDeleteGroup={handleDeleteListingGroup}
-            onOpenAdmin={currentUser.isAdmin || currentUser.isOperator ? navigateToAdmin : undefined}
-            onLogout={handleLogout}
+      {/* Workspace Area: Full-Bleed Map Underlay + Docked Collapsible Left/Right Sidebars */}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        {/* Isolated stacking context keeps all map tiles, deck.gl layers, and pins strictly below sidebars */}
+        <main className="relative z-0 isolate h-full w-full" aria-label="London reverse commute map">
+          <LondonMap
+            stations={stations}
+            segments={segments}
+            stationById={stationById}
+            lineById={lineById}
+            isochrone={isochrone}
+            visibleBands={visibleBands}
+            matchedListings={matchedListings}
+            showListings={showListings}
+            showFreshness={mode === 'rental' && showFreshness}
+            freshnessPostcodes={freshnessPostcodes}
+            selectedListingId={selectedListingId}
+            hoveredListingId={hoveredListingId}
+            hoveredStationId={hoveredStationId}
+            inspectedStationId={inspectedStationId}
+            rightOffsetPx={rightOffsetPx}
+            onHoverStation={setHoveredStationId}
+            onInspectStation={(st) => runStationDrilldown(st.id)}
+            onSelectListing={(m) => setSelectedListingId(m.listing.id)}
+            onHoverListing={setHoveredListingId}
+            onBoundsChange={setMapBounds}
+          />
+        </main>
+
+        {/* Left Docked Collapsible Sidebar: Map-Viewport Results List */}
+        <ResultsPanel
+          open={leftSidebarOpen}
+          onToggleOpen={handleToggleLeftSidebar}
+          mode={mode}
+          viewportListings={viewportListings}
+          inRadiusCount={matchedListings.length}
+          sortBy={effectiveSortBy}
+          onChangeSort={setSortBy}
+          showListings={showListings}
+          onToggleShowListings={setShowListings}
+          hoveredListingId={hoveredListingId}
+          selectedListingId={selectedListingId}
+          onHoverListing={setHoveredListingId}
+          onSelectListing={(m) => setSelectedListingId(m.listing.id)}
+          currentUser={currentUser}
+          isBackendLive={dataSource !== 'dummy'}
+          onOpenAuth={openAuthModal}
+        />
+
+        {/* Right Docked Slot: Station Route Details OR Collapsible Filters Sidebar */}
+        {inspectedStation ? (
+          <DrilldownDrawer
+            station={inspectedStation}
+            destination={isochrone.destination}
+            mode={mode}
+            stayFilters={stayFilters}
+            maxRentPcm={spareRoomFilters.maxRentPcm}
+            bookingAffiliateId={providerStatus?.bookingAffiliateId}
+            commuteDirection={commuteDirection}
+            commuteTime={commuteTime}
+            dayType={dayType}
+            isShortlisted={shortlistedIds.has(inspectedStation.id)}
+            isBackendLive={dataSource !== 'dummy'}
+            loading={drilldownLoading}
+            error={drilldownError}
+            result={drilldownResult}
+            onRunDrilldown={(addr) => runStationDrilldown(inspectedStation.id, addr)}
+            onToggleShortlist={() => handleToggleShortlist(inspectedStation)}
+            onClose={() => setInspectedStationId(null)}
+            docked
           />
         ) : (
-          <div className="pointer-events-auto absolute right-4 top-4 z-20">
-            <button
-              type="button"
-              onClick={() => openAuthModal()}
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-white/95 px-3.5 py-2 text-xs font-bold text-slate-800 shadow-lg backdrop-blur-md transition hover:bg-white focus-visible:outline-2 focus-visible:outline-teal-700"
-            >
-              <LogIn className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
-              Sign in
-            </button>
-          </div>
-        )
-      )}
+          <FiltersSidebar
+            open={rightSidebarOpen}
+            onToggleOpen={handleToggleRightSidebar}
+            mode={mode}
+            activeFilterCount={activeRightFilterCount}
+          >
+            {mode === 'rental' ? (
+              <SpareRoomFiltersPanel
+                currentUser={currentUser}
+                filters={spareRoomFilters}
+                showListings={showListings}
+                showFreshness={showFreshness}
+                inRadiusCount={matchedListings.length}
+                totalCount={listings.length}
+                isBackendLive={dataSource !== 'dummy'}
+                groups={listingGroups}
+                savedListings={savedListings}
+                savedSpareRoomFilters={spareroomPresets}
+                activeSpareRoomPresetId={activeSpareRoomPresetId}
+                onChangeFilters={setSpareRoomFilters}
+                onResetFilters={() => {
+                  setSpareRoomFilters({});
+                  setActiveSpareRoomPresetId(null);
+                  setActiveCoupledPresetId(null);
+                }}
+                onToggleShow={setShowListings}
+                onToggleFreshness={setShowFreshness}
+                onCreateGroup={handleCreateListingGroup}
+                onDeleteGroup={handleDeleteListingGroup}
+                onSaveSpareRoomPreset={handleSaveSpareRoomPreset}
+                onApplySpareRoomPreset={handleApplySpareRoomPreset}
+                onDeleteSpareRoomPreset={handleDeleteFilterPreset}
+                onRequestAuth={openAuthModal}
+                docked
+                onCollapseSidebar={() => handleToggleRightSidebar(false)}
+              />
+            ) : (
+              <StayFiltersPanel
+                currentUser={currentUser}
+                filters={stayFilters}
+                showListings={showListings}
+                inRadiusCount={matchedListings.length}
+                totalCount={stayListings.length}
+                destinationName={
+                  customDestination ? customDestination.label : isochrone.destination.name
+                }
+                destinationLat={
+                  customDestination ? customDestination.lat : isochrone.destination.lat
+                }
+                destinationLon={
+                  customDestination ? customDestination.lon : isochrone.destination.lon
+                }
+                bookingAffiliateId={providerStatus?.bookingAffiliateId}
+                airbnbProvider={airbnbProvider}
+                liveRatesEnabled={providerStatus?.liveRatesEnabled}
+                liveRatesMode={providerStatus?.liveRatesMode}
+                nuiteeInRadiusCount={nuiteeInRadiusIds.length}
+                liveRatesLoadedCount={Object.keys(liveRatesById).length}
+                liveRatesLoading={liveRatesLoading}
+                liveRatesError={liveRatesError}
+                groups={listingGroups}
+                savedListings={savedListings}
+                onChangeFilters={setStayFilters}
+                onResetFilters={() => setStayFilters(createDefaultStayFilters())}
+                onToggleShow={setShowListings}
+                onFetchLiveRates={() => void handleFetchLiveHotelRates()}
+                onCreateGroup={handleCreateListingGroup}
+                onDeleteGroup={handleDeleteListingGroup}
+                onCreateClip={handleCreateUserClip}
+                onRequestAuth={openAuthModal}
+                docked
+                onCollapseSidebar={() => handleToggleRightSidebar(false)}
+              />
+            )}
+          </FiltersSidebar>
+        )}
 
-      {/* Right-Hand Panel: Route Details Drawer (when inspecting a station) */}
-      {inspectedStation && (
-        <DrilldownDrawer
-          station={inspectedStation}
-          destination={isochrone.destination}
-          mode={mode}
-          stayFilters={stayFilters}
-          maxRentPcm={spareRoomFilters.maxRentPcm}
-          bookingAffiliateId={providerStatus?.bookingAffiliateId}
-          commuteDirection={commuteDirection}
-          commuteTime={commuteTime}
-          dayType={dayType}
-          isShortlisted={shortlistedIds.has(inspectedStation.id)}
-          isBackendLive={dataSource !== 'dummy'}
-          loading={drilldownLoading}
-          error={drilldownError}
-          result={drilldownResult}
-          onRunDrilldown={(addr) => runStationDrilldown(inspectedStation.id, addr)}
-          onToggleShortlist={() => handleToggleShortlist(inspectedStation)}
-          onClose={() => setInspectedStationId(null)}
+        {/* Map Travel Time Key (automatically shifts when right sidebar is open) */}
+        <MapLegend
+          bands={isochrone.isochroneBands.features.map((f) => f.properties)}
+          hiddenBandIndices={hiddenBandIndices}
+          rightOffsetPx={rightOffsetPx}
+          onToggleBand={handleToggleBand}
+          onShowAllBands={() => setHiddenBandIndices(new Set())}
         />
-      )}
+      </div>
 
       {/* Listing / Short Stay Detail Modal */}
       <ListingModal

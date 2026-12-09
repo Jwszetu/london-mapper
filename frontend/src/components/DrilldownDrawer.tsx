@@ -26,6 +26,7 @@ interface DrilldownDrawerProps {
   onRunDrilldown: (officeAddress?: string) => void;
   onToggleShortlist: () => void;
   onClose: () => void;
+  docked?: boolean;
 }
 
 export function DrilldownDrawer({
@@ -46,6 +47,7 @@ export function DrilldownDrawer({
   onRunDrilldown,
   onToggleShortlist,
   onClose,
+  docked = false,
 }: DrilldownDrawerProps) {
   const addressId = useId();
   const [officeAddress, setOfficeAddress] = useState('');
@@ -70,7 +72,11 @@ export function DrilldownDrawer({
   return (
     <aside
       aria-label="Station high-resolution route details"
-      className="pointer-events-auto absolute right-4 top-4 z-20 flex max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-sm flex-col rounded-2xl border border-slate-200/90 bg-white/95 shadow-xl backdrop-blur-md"
+      className={
+        docked
+          ? 'pointer-events-auto absolute bottom-0 right-0 top-0 z-20 flex w-[336px] max-w-[calc(100vw-2rem)] flex-col border-l border-slate-200 bg-white shadow-lg'
+          : 'pointer-events-auto absolute right-4 top-4 z-20 flex max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-sm flex-col rounded-2xl border border-slate-200/90 bg-white/95 shadow-xl backdrop-blur-md'
+      }
     >
       <div className="flex items-start justify-between gap-2 border-b border-slate-200/80 px-4 py-3.5">
         <div className="min-w-0">

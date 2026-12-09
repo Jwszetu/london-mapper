@@ -40,6 +40,7 @@ interface UserProfileMenuProps {
   onDeleteGroup: (id: string) => void;
   onOpenAdmin?: () => void;
   onLogout: () => void;
+  inline?: boolean;
 }
 
 const GROUP_COLORS = ['#e11d48', '#d97706', '#2563eb', '#7c3aed', '#059669', '#0891b2'];
@@ -65,6 +66,7 @@ export function UserProfileMenu({
   onDeleteGroup,
   onOpenAdmin,
   onLogout,
+  inline = false,
 }: UserProfileMenuProps) {
   const [open, setOpen] = useState(false);
   const [coupling, setCoupling] = useState(false);
@@ -86,18 +88,26 @@ export function UserProfileMenu({
   const canCouple = mapperPresets.length > 0 && spareroomPresets.length > 0;
 
   return (
-    <div className="pointer-events-auto absolute right-4 top-4 z-20 flex flex-col items-end">
+    <div
+      className={
+        inline
+          ? 'relative flex shrink-0 flex-col items-end'
+          : 'pointer-events-auto absolute right-4 top-4 z-20 flex flex-col items-end'
+      }
+    >
       {/* Clickable User Pill */}
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="flex items-center gap-2 rounded-full border border-slate-200/90 bg-white/95 py-1 pl-1.5 pr-3 shadow-lg backdrop-blur-md transition hover:bg-white focus-visible:outline-2 focus-visible:outline-teal-700"
+        className={`flex items-center gap-2 rounded-full border border-slate-200 bg-white py-1 pl-1.5 pr-3 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-teal-700 ${
+          inline ? 'shadow-xs' : 'shadow-lg'
+        }`}
       >
         <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-teal-700 text-xs font-bold uppercase text-white">
           {user.displayName.slice(0, 1)}
         </span>
-        <span className="max-w-32 truncate text-xs font-bold text-slate-800">
+        <span className="max-w-28 truncate text-xs font-bold text-slate-800">
           {user.displayName}
         </span>
         {open ? (
@@ -111,7 +121,9 @@ export function UserProfileMenu({
       {open && (
         <section
           aria-label="User profile, saved filters, and listing groups"
-          className="mt-2 flex max-h-[calc(100vh-5.5rem)] w-[min(calc(100vw-2rem),21.5rem)] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white/96 shadow-2xl backdrop-blur-md"
+          className={`flex max-h-[calc(100vh-5rem)] w-[min(calc(100vw-2rem),21.5rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl ${
+            inline ? 'absolute right-0 top-full z-50 mt-2' : 'mt-2'
+          }`}
         >
           {/* User Header */}
           <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 px-4 py-3">

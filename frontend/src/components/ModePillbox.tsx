@@ -6,6 +6,7 @@ interface ModePillboxProps {
   mode: ListingCategory;
   rentalCount?: number;
   stayCount?: number;
+  compact?: boolean;
   onChangeMode: (next: ListingCategory) => void;
 }
 
@@ -22,14 +23,21 @@ export function ModePillbox({
   mode,
   rentalCount,
   stayCount,
+  compact = false,
   onChangeMode,
 }: ModePillboxProps) {
   const groupName = useId();
 
   return (
-    <fieldset className="pointer-events-auto flex shrink-0 items-center rounded-2xl border border-slate-200/90 bg-white/95 p-1 shadow-lg backdrop-blur-md">
+    <fieldset
+      className={
+        compact
+          ? 'flex shrink-0 items-center rounded-xl border border-slate-200 bg-slate-100/90 p-0.5'
+          : 'pointer-events-auto flex shrink-0 items-center rounded-2xl border border-slate-200/90 bg-white/95 p-1 shadow-lg backdrop-blur-md'
+      }
+    >
       <legend className="sr-only">Accommodation mode</legend>
-      <div className="grid w-full grid-cols-2 gap-1">
+      <div className={compact ? 'flex items-center gap-0.5' : 'grid w-full grid-cols-2 gap-1'}>
         {OPTIONS.map(({ value, label, Icon }) => {
           const inputId = `${groupName}-${value}`;
           const active = mode === value;
@@ -47,12 +55,14 @@ export function ModePillbox({
               />
               <label
                 htmlFor={inputId}
-                className={`flex min-h-8 cursor-pointer select-none items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-teal-700 ${
+                className={`flex cursor-pointer select-none items-center justify-center gap-1.5 font-bold whitespace-nowrap transition peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-teal-700 ${
+                  compact ? 'min-h-7.5 rounded-lg px-2.5 py-1 text-[11px]' : 'min-h-8 rounded-xl px-3 py-1.5 text-xs'
+                } ${
                   active
                     ? value === 'short_stay'
                       ? 'bg-indigo-600 text-white shadow-xs'
                       : 'bg-teal-700 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-100/90 hover:text-slate-900'
+                    : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

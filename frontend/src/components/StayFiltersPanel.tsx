@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import {
   BedDouble,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   ExternalLink,
   Eye,
@@ -53,6 +54,8 @@ interface StayFiltersPanelProps {
   onDeleteGroup: (id: string) => void;
   onCreateClip: (params: CreateUserClipParams) => Promise<void>;
   onRequestAuth: (reason?: string) => void;
+  docked?: boolean;
+  onCollapseSidebar?: () => void;
 }
 
 const GROUP_COLOR_SWATCHES = [
@@ -127,6 +130,8 @@ export function StayFiltersPanel({
   onDeleteGroup,
   onCreateClip,
   onRequestAuth,
+  docked = false,
+  onCollapseSidebar,
 }: StayFiltersPanelProps) {
   const [expanded, setExpanded] = useState(true);
   const [addingGroup, setAddingGroup] = useState(false);
@@ -226,42 +231,71 @@ export function StayFiltersPanel({
     }
   }
 
+  const isOpen = docked || expanded;
+
   return (
     <search
       aria-label="Short stays unified filters"
-      className="pointer-events-auto flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white/94 shadow-xl backdrop-blur-md"
+      className={
+        docked
+          ? 'flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white'
+          : 'pointer-events-auto flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white/94 shadow-xl backdrop-blur-md'
+      }
     >
       {/* Collapsible Card Header */}
       <div
-        className={`flex shrink-0 items-center justify-between gap-2 px-4 py-3 ${
-          expanded ? 'border-b border-slate-200/80' : ''
+        className={`flex shrink-0 items-center justify-between gap-2 px-3.5 py-2.5 ${
+          isOpen ? 'border-b border-slate-200/80' : ''
         }`}
       >
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          aria-expanded={expanded}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-indigo-600"
-        >
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-xs">
-            <BedDouble className="h-3.5 w-3.5" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <h2 className="truncate text-sm font-bold tracking-tight text-slate-900">
-                Short Stays Filters
-              </h2>
-              {activeCount > 0 && (
-                <span className="rounded-full bg-indigo-600 px-1.5 py-0.25 font-mono text-[10px] font-bold text-white">
-                  {activeCount}
-                </span>
-              )}
+        {docked ? (
+          <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-xs">
+              <BedDouble className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h2 className="truncate text-xs font-bold tracking-tight text-slate-900">
+                  Short Stays Filters
+                </h2>
+                {activeCount > 0 && (
+                  <span className="rounded-full bg-indigo-600 px-1.5 py-0.25 font-mono text-[10px] font-bold text-white">
+                    {activeCount}
+                  </span>
+                )}
+              </div>
+              <p className="truncate font-mono text-[10px] tabular-nums text-slate-500">
+                {inRadiusCount} in radius · {totalCount} stays · {tripNights}n
+              </p>
             </div>
-            <p className="truncate font-mono text-[10px] tabular-nums text-slate-500">
-              {inRadiusCount} in radius · {totalCount} stays · {tripNights}n
-            </p>
           </div>
-        </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-indigo-600"
+          >
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-xs">
+              <BedDouble className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h2 className="truncate text-sm font-bold tracking-tight text-slate-900">
+                  Short Stays Filters
+                </h2>
+                {activeCount > 0 && (
+                  <span className="rounded-full bg-indigo-600 px-1.5 py-0.25 font-mono text-[10px] font-bold text-white">
+                    {activeCount}
+                  </span>
+                )}
+              </div>
+              <p className="truncate font-mono text-[10px] tabular-nums text-slate-500">
+                {inRadiusCount} in radius · {totalCount} stays · {tripNights}n
+              </p>
+            </div>
+          </button>
+        )}
 
         <div className="flex shrink-0 items-center gap-1">
           <button
@@ -283,11 +317,20 @@ export function StayFiltersPanel({
           </button>
           <button
             type="button"
-            onClick={() => setExpanded((v) => !v)}
-            aria-label={expanded ? 'Collapse Short Stays filters' : 'Expand Short Stays filters'}
+            onClick={() => (docked ? onCollapseSidebar?.() : setExpanded((v) => !v))}
+            aria-label={
+              docked
+                ? 'Collapse filters sidebar'
+                : expanded
+                  ? 'Collapse Short Stays filters'
+                  : 'Expand Short Stays filters'
+            }
+            title={docked ? 'Collapse filters sidebar' : undefined}
             className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800 focus-visible:outline-2 focus-visible:outline-indigo-600"
           >
-            {expanded ? (
+            {docked ? (
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            ) : expanded ? (
               <ChevronUp className="h-4 w-4" aria-hidden="true" />
             ) : (
               <ChevronDown className="h-4 w-4" aria-hidden="true" />
@@ -296,8 +339,8 @@ export function StayFiltersPanel({
         </div>
       </div>
 
-      {expanded && (
-        <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5">
+      {isOpen && (
+        <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-3.5 py-3.5">
           {/* Trip Dates & Guests */}
           <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-2.5">
             <div className="mb-1.5 flex items-center justify-between">

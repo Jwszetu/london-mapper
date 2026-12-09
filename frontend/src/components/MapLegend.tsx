@@ -5,6 +5,7 @@ import type { IsochroneBandProperties } from '../types/transit';
 interface MapLegendProps {
   bands: IsochroneBandProperties[];
   hiddenBandIndices: Set<number>;
+  rightOffsetPx?: number;
   onToggleBand: (bandIndex: number) => void;
   onShowAllBands: () => void;
 }
@@ -12,6 +13,7 @@ interface MapLegendProps {
 export function MapLegend({
   bands,
   hiddenBandIndices,
+  rightOffsetPx = 0,
   onToggleBand,
   onShowAllBands,
 }: MapLegendProps) {
@@ -23,7 +25,8 @@ export function MapLegend({
   return (
     <aside
       aria-label="Map travel time key"
-      className="pointer-events-auto absolute bottom-11 right-14 z-20 min-w-40 rounded-xl border border-slate-200/90 bg-white/92 px-3 py-2.5 shadow-lg backdrop-blur-md"
+      style={{ right: `${56 + rightOffsetPx}px` }}
+      className="pointer-events-auto absolute bottom-11 z-20 min-w-40 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-lg transition-[right] duration-200"
     >
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">

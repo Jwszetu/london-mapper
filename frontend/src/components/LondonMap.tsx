@@ -10,6 +10,7 @@ import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
 import { BAND_PALETTE } from '../utils/isochroneBands';
 import type { MatchedListing } from '../utils/listingFilter';
 import { getListingPrice } from '../utils/listingFilter';
+import type { MapBounds } from '../utils/listingSort';
 import type { PostcodeFreshness } from '../services/apiClient';
 import type {
   IsochroneBandProperties,
@@ -32,11 +33,15 @@ interface LondonMapProps {
   showFreshness: boolean;
   freshnessPostcodes: PostcodeFreshness[];
   selectedListingId: string | null;
+  hoveredListingId?: string | null;
   hoveredStationId: string | null;
   inspectedStationId: string | null;
+  rightOffsetPx?: number;
   onHoverStation: (stationId: string | null) => void;
   onInspectStation: (station: Station) => void;
   onSelectListing: (matched: MatchedListing) => void;
+  onHoverListing?: (listingId: string | null) => void;
+  onBoundsChange?: (bounds: MapBounds) => void;
 }
 
 interface PostcodePolygonProps {
@@ -100,15 +105,31 @@ export function LondonMap({
   showFreshness,
   freshnessPostcodes,
   selectedListingId,
+  hoveredListingId: externalHoveredListingId = null,
   hoveredStationId,
   inspectedStationId,
+  rightOffsetPx = 0,
   onHoverStation,
   onInspectStation,
   onSelectListing,
+  onHoverListing,
+  onBoundsChange,
 }: LondonMapProps) {
   const mapRef = useRef<MapRef>(null);
   const [zoom, setZoom] = useState(11.6);
-  const [hoveredListingId, setHoveredListingId] = useState<string | null>(null);
+  const [pinHoveredListingId, setPinHoveredListingId] = useState<string | null>(null);
+
+  const emitBounds = () => {
+    if (!onBoundsChange) return;
+    const b = mapRef.current?.getBounds();
+    if (!b) return;
+    onBoundsChange({
+      west: b.getWest(),
+      south: b.getSouth(),
+      east: b.getEast(),
+      north: b.getNorth(),
+    });
+  };
   const [hoveredFreshness, setHoveredFreshness] = useState<{
     x: number;
     y: number;
@@ -513,15 +534,18 @@ export function LondonMap({
         canvasContextAttributes={{ antialias: true }}
         cursor={hoverInfo ? 'pointer' : 'grab'}
         onZoom={(e) => setZoom(e.viewState.zoom)}
+        onLoad={emitBounds}
+        onMoveEnd={emitBounds}
       >
         <DeckOverlay layers={layers} interleaved={false} />
 
         {showListings &&
           matchedListings.map((m) => {
-            const isHovered = hoveredListingId === m.listing.id;
+            const isPinHovered = pinHoveredListingId === m.listing.id;
+            const isListHovered = externalHoveredListingId === m.listing.id;
             const isSelected = selectedListingId === m.listing.id;
             const bandColor = BAND_PALETTE[m.bandIndex % BAND_PALETTE.length];
-            const active = isHovered || isSelected;
+            const active = isPinHovered || isListHovered || isSelected;
             const groupColor = m.savedGroup?.color;
             const isShortStay =
               m.listing.category === 'short_stay' || m.listing.priceUnit === 'per_night';
@@ -551,7 +575,7 @@ export function LondonMap({
               >
                 <div className="relative flex flex-col items-center">
                   {/* Hover preview card (Airbnb / Booking.com style) */}
-                  {isHovered && (
+                  {isPinHovered && (
                     <div className="pointer-events-none absolute bottom-full left-1/2 z-40 mb-2 w-64 -translate-x-1/2 rounded-xl border border-slate-200/90 bg-white/98 p-3 text-left shadow-xl backdrop-blur-sm">
                       {(m.savedGroup || sourceTag) && (
                         <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
@@ -647,10 +671,22 @@ export function LondonMap({
                   <button
                     type="button"
                     aria-label={`${m.listing.title}, ${pinAriaPrice}, ${m.bandLabel}${m.savedGroup ? `, saved in ${m.savedGroup.name}` : ''}`}
-                    onMouseEnter={() => setHoveredListingId(m.listing.id)}
-                    onMouseLeave={() => setHoveredListingId((prev) => (prev === m.listing.id ? null : prev))}
-                    onFocus={() => setHoveredListingId(m.listing.id)}
-                    onBlur={() => setHoveredListingId((prev) => (prev === m.listing.id ? null : prev))}
+                    onMouseEnter={() => {
+                      setPinHoveredListingId(m.listing.id);
+                      onHoverListing?.(m.listing.id);
+                    }}
+                    onMouseLeave={() => {
+                      setPinHoveredListingId((prev) => (prev === m.listing.id ? null : prev));
+                      onHoverListing?.(null);
+                    }}
+                    onFocus={() => {
+                      setPinHoveredListingId(m.listing.id);
+                      onHoverListing?.(m.listing.id);
+                    }}
+                    onBlur={() => {
+                      setPinHoveredListingId((prev) => (prev === m.listing.id ? null : prev));
+                      onHoverListing?.(null);
+                    }}
                     onClick={(e) => {
                       e.stopPropagation();
                       onSelectListing(m);
@@ -845,7 +881,8 @@ export function LondonMap({
       <div
         role="group"
         aria-label="Map navigation controls"
-        className="pointer-events-auto absolute bottom-11 right-3 z-20 flex flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white/94 shadow-lg backdrop-blur-md"
+        style={{ right: `${12 + rightOffsetPx}px` }}
+        className="pointer-events-auto absolute bottom-11 z-20 flex flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-lg transition-[right] duration-200"
       >
         <button
           type="button"

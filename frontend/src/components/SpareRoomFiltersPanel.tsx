@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Bookmark,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Clock,
   Eye,
@@ -44,6 +45,8 @@ interface SpareRoomFiltersPanelProps {
   onApplySpareRoomPreset: (preset: SavedFilterPreset) => void;
   onDeleteSpareRoomPreset: (id: string) => void;
   onRequestAuth: (reason?: string) => void;
+  docked?: boolean;
+  onCollapseSidebar?: () => void;
 }
 
 const GROUP_COLOR_SWATCHES = [
@@ -149,6 +152,8 @@ export function SpareRoomFiltersPanel({
   onApplySpareRoomPreset,
   onDeleteSpareRoomPreset,
   onRequestAuth,
+  docked = false,
+  onCollapseSidebar,
 }: SpareRoomFiltersPanelProps) {
   const [expanded, setExpanded] = useState(false);
   const [addingGroup, setAddingGroup] = useState(false);
@@ -166,7 +171,7 @@ export function SpareRoomFiltersPanel({
   const patch = (partial: Partial<SpareRoomFilters>) =>
     onChangeFilters({ ...filters, ...partial });
 
-  if (!expanded) {
+  if (!expanded && !docked) {
     return (
       <section
         aria-label="SpareRoom rental filters"
@@ -252,37 +257,66 @@ export function SpareRoomFiltersPanel({
   return (
     <section
       aria-label="SpareRoom rental filters"
-      className="pointer-events-auto flex min-h-0 flex-1 w-full flex-col rounded-2xl border border-slate-200/90 bg-white/94 shadow-xl backdrop-blur-md"
+      className={
+        docked
+          ? 'flex h-full min-h-0 w-full flex-col bg-white'
+          : 'pointer-events-auto flex min-h-0 flex-1 w-full flex-col rounded-2xl border border-slate-200/90 bg-white/94 shadow-xl backdrop-blur-md'
+      }
     >
       {/* Header */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 px-4 py-3">
-        <button
-          type="button"
-          onClick={() => setExpanded(false)}
-          aria-expanded={true}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-teal-700"
-        >
-          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-600 text-white shadow-xs">
-            <Home className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <h2 className="text-xs font-bold tracking-tight text-slate-900">
-                SpareRoom Filters
-              </h2>
-              {activeCount > 0 && (
-                <span className="rounded-full bg-teal-700 px-1.5 py-0.25 font-mono text-[10px] font-semibold text-white">
-                  {activeCount}
-                </span>
-              )}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 px-3.5 py-2.5">
+        {docked ? (
+          <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-600 text-white shadow-xs">
+              <Home className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h2 className="text-xs font-bold tracking-tight text-slate-900">
+                  Rental Filters
+                </h2>
+                {activeCount > 0 && (
+                  <span className="rounded-full bg-teal-700 px-1.5 py-0.25 font-mono text-[10px] font-semibold text-white">
+                    {activeCount}
+                  </span>
+                )}
+              </div>
+              <p className="font-mono text-[10px] tabular-nums text-slate-500">
+                {!currentUser && isBackendLive
+                  ? 'Sign in to view rental pins'
+                  : `${inRadiusCount} in radius · ${totalCount} cached`}
+              </p>
             </div>
-            <p className="font-mono text-[10px] tabular-nums text-slate-500">
-              {!currentUser && isBackendLive
-                ? 'Sign in to view rental pins'
-                : `${inRadiusCount} in radius · ${totalCount} cached`}
-            </p>
           </div>
-        </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setExpanded(false)}
+            aria-expanded={true}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-teal-700"
+          >
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-600 text-white shadow-xs">
+              <Home className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h2 className="text-xs font-bold tracking-tight text-slate-900">
+                  SpareRoom Filters
+                </h2>
+                {activeCount > 0 && (
+                  <span className="rounded-full bg-teal-700 px-1.5 py-0.25 font-mono text-[10px] font-semibold text-white">
+                    {activeCount}
+                  </span>
+                )}
+              </div>
+              <p className="font-mono text-[10px] tabular-nums text-slate-500">
+                {!currentUser && isBackendLive
+                  ? 'Sign in to view rental pins'
+                  : `${inRadiusCount} in radius · ${totalCount} cached`}
+              </p>
+            </div>
+          </button>
+        )}
 
         <div className="flex shrink-0 items-center gap-1">
           {currentUser && isBackendLive && (
@@ -321,18 +355,22 @@ export function SpareRoomFiltersPanel({
           </button>
           <button
             type="button"
-            onClick={() => setExpanded(false)}
-            title="Collapse SpareRoom filters"
-            aria-label="Collapse SpareRoom filters"
+            onClick={() => (docked ? onCollapseSidebar?.() : setExpanded(false))}
+            title={docked ? 'Collapse filters sidebar' : 'Collapse SpareRoom filters'}
+            aria-label={docked ? 'Collapse filters sidebar' : 'Collapse SpareRoom filters'}
             className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800 focus-visible:outline-2 focus-visible:outline-teal-700"
           >
-            <ChevronUp className="h-4 w-4" aria-hidden="true" />
+            {docked ? (
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <ChevronUp className="h-4 w-4" aria-hidden="true" />
+            )}
           </button>
         </div>
       </div>
 
       {/* Scrollable Filter Sections */}
-      <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-4 py-3 text-xs">
+      <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3.5 py-3 text-xs">
         {/* Saved SpareRoom Filter Presets */}
         {isBackendLive && (
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5">
