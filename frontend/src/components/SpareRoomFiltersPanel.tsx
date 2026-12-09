@@ -188,7 +188,9 @@ export function SpareRoomFiltersPanel({
               )}
             </div>
             <p className="font-mono text-[10px] tabular-nums text-slate-500">
-              {inRadiusCount} in radius · {totalCount} cached
+              {!currentUser && isBackendLive
+                ? 'Sign in to view rental pins'
+                : `${inRadiusCount} in radius · ${totalCount} cached`}
             </p>
           </div>
         </button>
@@ -254,7 +256,9 @@ export function SpareRoomFiltersPanel({
               )}
             </div>
             <p className="font-mono text-[10px] tabular-nums text-slate-500">
-              {inRadiusCount} in radius · {totalCount} cached
+              {!currentUser && isBackendLive
+                ? 'Sign in to view rental pins'
+                : `${inRadiusCount} in radius · ${totalCount} cached`}
             </p>
           </div>
         </button>

@@ -72,8 +72,16 @@ func main() {
 	srv := api.NewServer(cfg, engine, client, googleRoutes, valhallaClient, st)
 
 	addr := ":" + cfg.Port
+	httpSrv := &http.Server{
+		Addr:              addr,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      90 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
 	log.Printf("listening on http://localhost%s", addr)
-	if err := http.ListenAndServe(addr, srv.Handler()); err != nil {
+	if err := httpSrv.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 }

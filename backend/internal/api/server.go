@@ -107,7 +107,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/listings/sync/stop", s.handleStopSync)
 	mux.HandleFunc("POST /api/listings/seed", s.handleSeedListings)
 	mux.HandleFunc("DELETE /api/listings", s.handleClearListings)
-	return withCORS(mux)
+	return withSecurityMiddleware(mux, s.cfg.AllowedOrigins)
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -303,8 +303,9 @@ func (s *Server) handleDrilldown(w http.ResponseWriter, r *http.Request) {
 		dayType = "weekday"
 	}
 
-	// Use Google Routes API only when explicitly enabled in Settings and key is configured
-	if req.UseGoogle && s.googleRoutes != nil && s.googleRoutes.Enabled() {
+	// Use Google Routes API only when user is authenticated, enabled in Settings, and key is configured
+	_, isAuthed := s.currentUser(r)
+	if isAuthed && req.UseGoogle && s.googleRoutes != nil && s.googleRoutes.Enabled() {
 		stationWP := google.CoordWaypoint(originSt.Lat, originSt.Lon)
 		workWP := google.CoordWaypoint(destLat, destLon)
 		if strings.TrimSpace(req.OfficeAddress) != "" {
@@ -414,6 +415,9 @@ func (s *Server) handleListShortlist(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAddShortlist(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
 	var body struct {
 		StationID   string `json:"stationId"`
 		StationName string `json:"stationName"`
@@ -439,6 +443,9 @@ func (s *Server) handleAddShortlist(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteShortlist(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
 	stationID := r.PathValue("stationId")
 	if stationID == "" {
 		writeError(w, http.StatusBadRequest, "missing stationId")
@@ -517,6 +524,9 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListListings(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
 	minPrice := 0
 	maxPrice := 0
 	if raw := r.URL.Query().Get("minPrice"); raw != "" {
@@ -543,6 +553,9 @@ func (s *Server) handleListListings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListingDetails(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
 	id := strings.TrimSpace(r.PathValue("id"))
 	if id == "" {
 		writeError(w, http.StatusBadRequest, "missing listing id")
@@ -770,6 +783,9 @@ func (s *Server) handleStartRadiusSync(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSyncStatus(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
 	writeJSON(w, http.StatusOK, s.syncManager.Status())
 }
 
@@ -884,25 +900,6 @@ func (s *Server) handleClearListings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"total":    0,
 		"listings": []store.Listing{},
-	})
-}
-
-func withCORS(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if origin := r.Header.Get("Origin"); origin != "" {
-			w.Header().Set("Access-Control-Allow-Origin", origin)
-			w.Header().Set("Access-Control-Allow-Credentials", "true")
-			w.Header().Set("Vary", "Origin")
-		} else {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-		}
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		next.ServeHTTP(w, r)
 	})
 }
 

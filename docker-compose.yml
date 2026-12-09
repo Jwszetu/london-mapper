@@ -2,8 +2,7 @@ services:
   valhalla:
     image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
     container_name: london-mapper-valhalla
-    ports:
-      - "8002:8002"
+    # Internal-only: backend talks to valhalla:8002 over the Docker bridge network
     volumes:
       - ./valhalla/custom_files:/custom_files
     environment:
@@ -22,8 +21,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: london-mapper-backend
-    ports:
-      - "8080:8080"
+    # Internal-only: frontend Nginx proxies /api/ to backend:8080 over Docker bridge network
     env_file:
       - .env
     environment:

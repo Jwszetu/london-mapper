@@ -19,6 +19,7 @@ type Config struct {
 	ValhallaURL             string
 	AdminEmails             []string
 	InviteCode              string
+	AllowedOrigins          []string
 }
 
 func (c Config) IsAdmin(email string) bool {
@@ -74,6 +75,13 @@ func Load() Config {
 		}
 	}
 
+	var allowedOrigins []string
+	for _, rawOrigin := range strings.Split(os.Getenv("ALLOWED_ORIGINS"), ",") {
+		if o := strings.TrimRight(strings.TrimSpace(rawOrigin), "/"); o != "" {
+			allowedOrigins = append(allowedOrigins, o)
+		}
+	}
+
 	return Config{
 		Port:                    port,
 		TflAppKey:               appKey,
@@ -85,6 +93,7 @@ func Load() Config {
 		ValhallaURL:             strings.TrimRight(getEnv("VALHALLA_URL", "http://localhost:8002"), "/"),
 		AdminEmails:             adminEmails,
 		InviteCode:              strings.TrimSpace(os.Getenv("INVITE_CODE")),
+		AllowedOrigins:          allowedOrigins,
 	}
 }
 

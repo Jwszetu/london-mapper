@@ -193,14 +193,18 @@ export default function App() {
     async (user: AuthUser, availableStations?: Station[], signal?: AbortSignal) => {
       hydratedUserIdRef.current = null;
       setCurrentUser(user);
-      const [groupsRes, presets, active] = await Promise.all([
+      const [groupsRes, presets, active, loadedListings, sync] = await Promise.all([
         fetchListingGroups(signal).catch(() => ({ groups: [], saved: [] })),
         fetchSavedFilters(signal).catch(() => []),
         fetchActiveFilterState(signal).catch(() => null),
+        fetchListings(false, signal).catch(() => []),
+        user.isAdmin ? fetchSyncStatus(signal).catch(() => null) : Promise.resolve(null),
       ]);
       setListingGroups(groupsRes.groups);
       setSavedListings(groupsRes.saved);
       setSavedFilters(presets);
+      setListings(loadedListings);
+      setSyncStatus(sync);
       if (active) {
         applyMapperFilter(active.mapper, availableStations);
         if (active.spareroom && Object.keys(active.spareroom).length > 0) {
@@ -227,8 +231,6 @@ export default function App() {
 
         fetchUsage(signal).then(setUsage).catch(() => {});
         fetchShortlist(signal).then(setShortlist).catch(() => {});
-        fetchListings(false, signal).then(setListings).catch(() => {});
-        fetchSyncStatus(signal).then(setSyncStatus).catch(() => {});
         fetchAuthStatus(signal)
           .then(({ user, inviteRequired: req }) => {
             setInviteRequired(req);
@@ -236,6 +238,8 @@ export default function App() {
               void hydrateUserSession(user, net.stations, signal);
             } else {
               setCurrentUser(null);
+              setListings([]);
+              setSyncStatus(null);
               setListingGroups([]);
               setSavedListings([]);
               setSavedFilters([]);
@@ -413,19 +417,19 @@ export default function App() {
     }
   }
 
-  // Re-fetch listings when user toggles "Show gone"
+  // Re-fetch listings when signed-in user toggles "Show gone"
   useEffect(() => {
-    if (dataSource === 'dummy') return;
+    if (dataSource === 'dummy' || !currentUser) return;
     const controller = new AbortController();
     fetchListings(Boolean(spareRoomFilters.includeGone), controller.signal)
       .then(setListings)
       .catch(() => {});
     return () => controller.abort();
-  }, [dataSource, spareRoomFilters.includeGone]);
+  }, [dataSource, currentUser, spareRoomFilters.includeGone]);
 
-  // Poll sync job status while running and stream newly saved listings onto the map
+  // Poll sync job status while running (admin-only) and stream newly saved listings onto the map
   useEffect(() => {
-    if (dataSource === 'dummy' || !syncStatus?.running) return;
+    if (dataSource === 'dummy' || !currentUser?.isAdmin || !syncStatus?.running) return;
     let lastSaved = syncStatus.newSaved;
     const timer = window.setInterval(async () => {
       try {
@@ -645,6 +649,9 @@ export default function App() {
     hydratedUserIdRef.current = null;
     setCurrentUser(null);
     setAdminOpen(false);
+    setListings([]);
+    setSelectedListingId(null);
+    setSyncStatus(null);
     setListingGroups([]);
     setSavedListings([]);
     setSavedFilters([]);

@@ -165,4 +165,66 @@ func TestInviteGateAndAdminEndpoints(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 on exhausted DB invite, got %d", rec.Code)
 	}
+
+	// 11. Listings and details require sign-in
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/listings", nil)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 signed-out GET /api/listings, got %d", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/listings/sr-1/details", nil)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 signed-out GET /api/listings/{id}/details, got %d", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/listings", nil)
+	for _, c := range userCookies {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 signed-in GET /api/listings, got %d", rec.Code)
+	}
+
+	// 12. Sync status is admin-only
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/listings/sync/status", nil)
+	for _, c := range userCookies {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 non-admin GET /api/listings/sync/status, got %d", rec.Code)
+	}
+
+	// 13. Strict CORS: untrusted Origin is NOT reflected
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	handler.ServeHTTP(rec, req)
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("expected empty Access-Control-Allow-Origin for untrusted origin, got %q", got)
+	}
+
+	// 14. Rate limiter blocks rapid brute-force login attempts with 429
+	rateHandler := newTestServer(t, config.Config{})
+	got429 := false
+	for i := 0; i < 15; i++ {
+		rec = httptest.NewRecorder()
+		req = httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBufferString(`{"email":"x@y.com","password":"wrong"}`))
+		req.RemoteAddr = "203.0.113.9:12345"
+		rateHandler.ServeHTTP(rec, req)
+		if rec.Code == http.StatusTooManyRequests {
+			got429 = true
+			break
+		}
+	}
+	if !got429 {
+		t.Fatalf("expected 429 Too Many Requests after repeated login attempts")
+	}
 }
