@@ -108,7 +108,7 @@ func withSecurityMiddleware(next http.Handler, allowedOrigins []string) http.Han
 				writeError(w, http.StatusTooManyRequests, "too many authentication attempts; please wait a minute")
 				return
 			}
-		} else if path == "/api/drilldown" || path == "/api/geocode" || path == "/api/journey" || strings.HasSuffix(path, "/details") {
+		} else if path == "/api/drilldown" || path == "/api/geocode" || path == "/api/journey" || path == "/api/stays/live-rates" || strings.HasSuffix(path, "/details") {
 			if !proxyLimiter.Allow(clientIP(r)) {
 				w.Header().Set("Retry-After", "60")
 				writeError(w, http.StatusTooManyRequests, "rate limit exceeded; please slow down")

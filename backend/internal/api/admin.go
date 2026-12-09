@@ -51,6 +51,8 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		"listingTotal":           s.store.CountListings(),
 		"countsByCategory":       s.store.CountListingsByCategory(),
 		"providerStatuses":       providerStatuses,
+		"nuiteeMode":             s.nuitee.Mode(),
+		"nuiteeEnabled":          s.nuitee.Enabled(),
 		"cachedStreetIsochrones": s.store.CountCachedIsochrones(),
 		"syncStatus":             s.syncManager.Status(),
 		"dripStatus":             s.syncManager.DripStatus(),
@@ -112,6 +114,31 @@ func (s *Server) handleAdminImportInsideAirbnb(w http.ResponseWriter, r *http.Re
 	})
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleAdminSyncNuitee(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireOperator(w, r); !ok {
+		return
+	}
+	if !s.nuitee.Enabled() {
+		writeError(w, http.StatusServiceUnavailable, "Nuitée provider is disabled (set NUITEE_API_KEY or NUITEE_MODE=mock)")
+		return
+	}
+	var body struct {
+		Replace *bool `json:"replace"`
+		Limit   int   `json:"limit"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	replace := true
+	if body.Replace != nil {
+		replace = *body.Replace
+	}
+	res, err := s.nuitee.SyncLondonHotels(r.Context(), replace, body.Limit)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, res)

@@ -339,3 +339,84 @@ func TestAdminInsideAirbnbMultipartImport(t *testing.T) {
 		t.Fatalf("unexpected imported stay listing: %+v", listResp.Listings)
 	}
 }
+
+func TestNuiteeAdminSyncAndLiveRatesEndpoint(t *testing.T) {
+	handler := newTestServer(t, config.Config{
+		AppEnv:         "dev",
+		EnableScrapers: false,
+		NuiteeMode:     "mock",
+		AdminEmails:    []string{"admin@example.com"},
+	})
+
+	reg := func(email string) []*http.Cookie {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/register", bytes.NewBufferString(`{"email":"`+email+`","password":"password123"}`))
+		handler.ServeHTTP(rec, req)
+		return rec.Result().Cookies()
+	}
+	admin := reg("admin@example.com")
+	user := reg("user@example.com")
+
+	// Regular user cannot trigger admin Nuitée sync -> 403
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/providers/nuitee/sync", bytes.NewBufferString(`{"replace":true}`))
+	for _, c := range user {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for regular user nuitee sync, got %d", rec.Code)
+	}
+
+	// Admin triggers mock Nuitée sync -> 200
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/admin/providers/nuitee/sync", bytes.NewBufferString(`{"replace":true}`))
+	for _, c := range admin {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for admin nuitee sync, got %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	// Authenticated user fetches live hotel rates in mock mode -> 200 keyed by listing ID
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(
+		http.MethodPost,
+		"/api/stays/live-rates",
+		bytes.NewBufferString(`{"hotelIds":["nuitee-lp-o2-ic","nuitee-lp-cw-novotel"],"checkIn":"2026-12-18","checkOut":"2026-12-20","adults":2}`),
+	)
+	for _, c := range user {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /api/stays/live-rates, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	var ratesResp struct {
+		Mode  string                        `json:"mode"`
+		Count int                           `json:"count"`
+		Rates map[string]providers.LiveRate `json:"rates"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &ratesResp)
+	if ratesResp.Mode != "mock" || ratesResp.Count != 2 || ratesResp.Rates["nuitee-lp-o2-ic"].PricePerNight <= 0 {
+		t.Fatalf("unexpected live rates response: %+v", ratesResp)
+	}
+
+	// Disabled Nuitée server returns 503 on /api/stays/live-rates
+	disabledHandler := newTestServer(t, config.Config{AppEnv: "production", EnableScrapers: true})
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/register", bytes.NewBufferString(`{"email":"u@example.com","password":"password123"}`))
+	disabledHandler.ServeHTTP(rec, req)
+	uCookies := rec.Result().Cookies()
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/stays/live-rates", bytes.NewBufferString(`{"hotelIds":["nuitee-lp-o2-ic"],"checkIn":"2026-12-18","checkOut":"2026-12-20","adults":2}`))
+	for _, c := range uCookies {
+		req.AddCookie(c)
+	}
+	disabledHandler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when Nuitée disabled, got %d", rec.Code)
+	}
+}

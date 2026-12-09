@@ -28,6 +28,7 @@ import {
   fetchListingGroups,
   fetchListings,
   fetchListingsFreshness,
+  fetchLiveHotelRates,
   fetchNetwork,
   fetchProvidersStatus,
   fetchSavedFilters,
@@ -53,6 +54,7 @@ import type {
   Listing,
   ListingCategory,
   ListingGroup,
+  LiveRate,
   MapperFilterState,
   PostcodeFreshness,
   ProviderStatusPayload,
@@ -184,6 +186,9 @@ export default function App() {
   const [freshnessPostcodes, setFreshnessPostcodes] = useState<PostcodeFreshness[]>([]);
   const [spareRoomFilters, setSpareRoomFilters] = useState<SpareRoomFilters>({});
   const [stayFilters, setStayFilters] = useState<StayFilters>(createDefaultStayFilters);
+  const [liveRatesById, setLiveRatesById] = useState<Record<string, LiveRate>>({});
+  const [liveRatesLoading, setLiveRatesLoading] = useState<boolean>(false);
+  const [liveRatesError, setLiveRatesError] = useState<string | null>(null);
   const [selectedListingId, setSelectedListingId] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncJobStatus | null>(null);
 
@@ -400,10 +405,31 @@ export default function App() {
     [providerStatus]
   );
 
+  // Clear cached live hotel rates whenever trip dates or guest count change
+  useEffect(() => {
+    setLiveRatesById({});
+    setLiveRatesError(null);
+  }, [stayFilters.checkIn, stayFilters.checkOut, stayFilters.guests]);
+
+  const effectiveStayListings = useMemo(() => {
+    const keys = Object.keys(liveRatesById);
+    if (keys.length === 0) return stayListings;
+    return stayListings.map((it) => {
+      const rate = liveRatesById[it.id];
+      if (!rate || rate.pricePerNight <= 0) return it;
+      return {
+        ...it,
+        priceAmount: rate.pricePerNight,
+        priceUnit: 'per_night',
+        currency: rate.currency || 'GBP',
+      };
+    });
+  }, [stayListings, liveRatesById]);
+
   const matchedListings = useMemo(() => {
     if (mode === 'short_stay') {
       return filterStaysInBands(
-        stayListings,
+        effectiveStayListings,
         visibleBands,
         stayFilters,
         savedByListingId,
@@ -420,13 +446,45 @@ export default function App() {
   }, [
     mode,
     listings,
-    stayListings,
+    effectiveStayListings,
     visibleBands,
     spareRoomFilters,
     stayFilters,
     savedByListingId,
     groupById,
   ]);
+
+  const nuiteeInRadiusIds = useMemo(() => {
+    if (mode !== 'short_stay') return [];
+    return matchedListings
+      .filter((m) => m.listing.source === 'nuitee')
+      .map((m) => m.listing.id)
+      .slice(0, 200);
+  }, [mode, matchedListings]);
+
+  async function handleFetchLiveHotelRates() {
+    if (!currentUser) {
+      openAuthModal('Sign in to check live hotel rates for your dates.');
+      return;
+    }
+    if (nuiteeInRadiusIds.length === 0) return;
+    setLiveRatesLoading(true);
+    setLiveRatesError(null);
+    try {
+      const res = await fetchLiveHotelRates({
+        hotelIds: nuiteeInRadiusIds,
+        checkIn: stayFilters.checkIn,
+        checkOut: stayFilters.checkOut,
+        adults: stayFilters.guests,
+        currency: 'GBP',
+      });
+      setLiveRatesById((prev) => ({ ...prev, ...res.rates }));
+    } catch (err) {
+      setLiveRatesError(err instanceof Error ? err.message : 'Failed to fetch live hotel rates');
+    } finally {
+      setLiveRatesLoading(false);
+    }
+  }
 
   function handleChangeMode(next: ListingCategory) {
     setMode(next);
@@ -1210,11 +1268,18 @@ export default function App() {
             destinationLon={customDestination ? customDestination.lon : isochrone.destination.lon}
             bookingAffiliateId={providerStatus?.bookingAffiliateId}
             airbnbProvider={airbnbProvider}
+            liveRatesEnabled={providerStatus?.liveRatesEnabled}
+            liveRatesMode={providerStatus?.liveRatesMode}
+            nuiteeInRadiusCount={nuiteeInRadiusIds.length}
+            liveRatesLoadedCount={Object.keys(liveRatesById).length}
+            liveRatesLoading={liveRatesLoading}
+            liveRatesError={liveRatesError}
             groups={listingGroups}
             savedListings={savedListings}
             onChangeFilters={setStayFilters}
             onResetFilters={() => setStayFilters(createDefaultStayFilters())}
             onToggleShow={setShowListings}
+            onFetchLiveRates={() => void handleFetchLiveHotelRates()}
             onCreateGroup={handleCreateListingGroup}
             onDeleteGroup={handleDeleteListingGroup}
             onCreateClip={handleCreateUserClip}

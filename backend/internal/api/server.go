@@ -42,6 +42,7 @@ type Server struct {
 	scraper      *listings.SpareRoomScraper
 	syncManager  *listings.SyncManager
 	insideAirbnb *listings.InsideAirbnbProvider
+	nuitee       *listings.NuiteeProvider
 	providers    *providers.Registry
 	store        *store.Store
 	journeyMu    sync.RWMutex
@@ -59,12 +60,13 @@ func NewServer(
 	scraper := listings.NewSpareRoomScraper()
 	syncMgr := listings.NewSyncManager(scraper, st)
 	insideAirbnb := listings.NewInsideAirbnbProvider(st)
+	nuitee := listings.NewNuiteeProvider(st, cfg.NuiteeAPIKey, cfg.NuiteeMode)
 	reg := providers.NewRegistry()
 	reg.RegisterCatalog(listings.NewSpareRoomCatalogProvider(syncMgr, cfg.EnableScrapers))
 	reg.RegisterCatalog(insideAirbnb)
-	reg.RegisterCatalog(listings.NewPlaceholderCatalogProvider("nuitee", providers.CategoryShortStay, cfg.NuiteeAPIKey != "" || cfg.NuiteeMode == "mock"))
-	if cfg.NuiteeMode == "mock" {
-		reg.SetLiveRateProvider(providers.NewMockLiveRateProvider())
+	reg.RegisterCatalog(nuitee)
+	if nuitee.Enabled() {
+		reg.SetLiveRateProvider(nuitee)
 	}
 	return &Server{
 		cfg:          cfg,
@@ -76,6 +78,7 @@ func NewServer(
 		scraper:      scraper,
 		syncManager:  syncMgr,
 		insideAirbnb: insideAirbnb,
+		nuitee:       nuitee,
 		providers:    reg,
 		store:        st,
 		journeyCache: make(map[string]journeyCacheEntry),
@@ -104,6 +107,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/settings", s.handleAdminSettings)
 	mux.HandleFunc("POST /api/admin/drip", s.handleAdminDripToggle)
 	mux.HandleFunc("POST /api/admin/providers/inside-airbnb/import", s.handleAdminImportInsideAirbnb)
+	mux.HandleFunc("POST /api/admin/providers/nuitee/sync", s.handleAdminSyncNuitee)
 	mux.HandleFunc("GET /api/admin/invites", s.handleListInvites)
 	mux.HandleFunc("POST /api/admin/invites", s.handleCreateInvite)
 	mux.HandleFunc("POST /api/admin/invites/{code}/revoke", s.handleRevokeInvite)
@@ -128,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/shortlist/{stationId}", s.handleDeleteShortlist)
 	mux.HandleFunc("GET /api/listings", s.handleListListings)
 	mux.HandleFunc("GET /api/providers/status", s.handleProvidersStatus)
+	mux.HandleFunc("POST /api/stays/live-rates", s.handleFetchLiveRates)
 	mux.HandleFunc("POST /api/user/clips", s.handleCreateUserClip)
 	mux.HandleFunc("DELETE /api/user/clips/{id}", s.handleDeleteUserClip)
 	mux.HandleFunc("GET /api/listings/freshness", s.handleListingsFreshness)
@@ -643,6 +648,72 @@ func (s *Server) handleProvidersStatus(w http.ResponseWriter, r *http.Request) {
 		"bookingAffiliateId": s.cfg.BookingAffiliateID,
 		"countsByCategory":   s.store.CountListingsByCategory(),
 		"providers":          summaries,
+	})
+}
+
+func (s *Server) handleFetchLiveRates(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
+	lp := s.providers.LiveRateProvider()
+	if lp == nil || !lp.Enabled() {
+		writeError(w, http.StatusServiceUnavailable, "live hotel rates are not enabled (set NUITEE_API_KEY or NUITEE_MODE=mock)")
+		return
+	}
+
+	var body struct {
+		HotelIDs []string `json:"hotelIds"`
+		CheckIn  string   `json:"checkIn"`
+		CheckOut string   `json:"checkOut"`
+		Adults   int      `json:"adults"`
+		Currency string   `json:"currency"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if len(body.HotelIDs) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"mode":  lp.Mode(),
+			"rates": map[string]providers.LiveRate{},
+		})
+		return
+	}
+	if err := listings.ValidateLiveRateDates(body.CheckIn, body.CheckOut); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if body.Adults <= 0 {
+		body.Adults = 2
+	}
+	if body.Currency == "" {
+		body.Currency = "GBP"
+	}
+
+	rates, err := lp.FetchRates(r.Context(), providers.LiveRateRequest{
+		HotelIDs: body.HotelIDs,
+		CheckIn:  strings.TrimSpace(body.CheckIn),
+		CheckOut: strings.TrimSpace(body.CheckOut),
+		Adults:   body.Adults,
+		Currency: strings.ToUpper(strings.TrimSpace(body.Currency)),
+	})
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+
+	byListingID := make(map[string]providers.LiveRate, len(rates))
+	for _, rt := range rates {
+		listingID := rt.HotelID
+		if !strings.HasPrefix(listingID, "nuitee-") {
+			listingID = "nuitee-" + listingID
+		}
+		byListingID[listingID] = rt
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"mode":  lp.Mode(),
+		"count": len(byListingID),
+		"rates": byListingID,
 	})
 }
 

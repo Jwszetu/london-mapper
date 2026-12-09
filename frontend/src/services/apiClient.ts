@@ -376,6 +376,29 @@ export interface InsideAirbnbImportResult {
   attribution: string;
 }
 
+export interface NuiteeSyncResult {
+  synced: number;
+  skipped: number;
+  mode: string;
+  attribution: string;
+}
+
+export interface LiveRate {
+  hotelId: string;
+  pricePerNight: number;
+  totalPrice: number;
+  currency: string;
+  available: boolean;
+  isSandbox?: boolean;
+  provider: string;
+}
+
+export interface LiveRatesResponse {
+  mode: string;
+  count: number;
+  rates: Record<string, LiveRate>;
+}
+
 export interface AdminOverviewPayload {
   appEnv?: string;
   scrapersEnabled?: boolean;
@@ -388,6 +411,8 @@ export interface AdminOverviewPayload {
   listingTotal: number;
   countsByCategory?: Record<string, number>;
   providerStatuses?: ProviderSyncRecord[];
+  nuiteeMode?: string;
+  nuiteeEnabled?: boolean;
   cachedStreetIsochrones: number;
   syncStatus: SyncJobStatus;
   dripStatus: DripStatus;
@@ -546,6 +571,25 @@ export async function fetchProvidersStatus(signal?: AbortSignal): Promise<Provid
   const res = await fetch('/api/providers/status', { signal });
   if (!res.ok) return null;
   return res.json();
+}
+
+export async function fetchLiveHotelRates(params: {
+  hotelIds: string[];
+  checkIn: string;
+  checkOut: string;
+  adults: number;
+  currency?: string;
+}): Promise<LiveRatesResponse> {
+  const res = await fetch('/api/stays/live-rates', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Live hotel rates failed (${res.status})`);
+  }
+  return data;
 }
 
 export async function createUserClip(params: CreateUserClipParams): Promise<Listing> {
@@ -873,6 +917,20 @@ export async function uploadInsideAirbnbFile(params: {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Inside Airbnb upload failed (${res.status})`);
+  return data;
+}
+
+export async function syncNuiteeHotels(params?: {
+  replace?: boolean;
+  limit?: number;
+}): Promise<NuiteeSyncResult> {
+  const res = await fetch('/api/admin/providers/nuitee/sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params ?? { replace: true }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Nuitée hotel sync failed (${res.status})`);
   return data;
 }
 

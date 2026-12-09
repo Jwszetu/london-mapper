@@ -12,6 +12,7 @@ import {
   Pin,
   Plus,
   RotateCcw,
+  Sparkles,
   Star,
   X,
 } from 'lucide-react';
@@ -36,11 +37,18 @@ interface StayFiltersPanelProps {
   destinationLon: number;
   bookingAffiliateId?: string;
   airbnbProvider?: ProviderSummary;
+  liveRatesEnabled?: boolean;
+  liveRatesMode?: string;
+  nuiteeInRadiusCount?: number;
+  liveRatesLoadedCount?: number;
+  liveRatesLoading?: boolean;
+  liveRatesError?: string | null;
   groups: ListingGroup[];
   savedListings: SavedListing[];
   onChangeFilters: (next: StayFilters) => void;
   onResetFilters: () => void;
   onToggleShow: (next: boolean) => void;
+  onFetchLiveRates?: () => void;
   onCreateGroup: (name: string, color: string) => void;
   onDeleteGroup: (id: string) => void;
   onCreateClip: (params: CreateUserClipParams) => Promise<void>;
@@ -103,11 +111,18 @@ export function StayFiltersPanel({
   destinationLon,
   bookingAffiliateId,
   airbnbProvider,
+  liveRatesEnabled,
+  liveRatesMode,
+  nuiteeInRadiusCount = 0,
+  liveRatesLoadedCount = 0,
+  liveRatesLoading = false,
+  liveRatesError = null,
   groups,
   savedListings,
   onChangeFilters,
   onResetFilters,
   onToggleShow,
+  onFetchLiveRates,
   onCreateGroup,
   onDeleteGroup,
   onCreateClip,
@@ -344,6 +359,37 @@ export function StayFiltersPanel({
                 ))}
               </select>
             </div>
+            {liveRatesEnabled && onFetchLiveRates && nuiteeInRadiusCount > 0 && (
+              <div className="mt-2 border-t border-indigo-200/70 pt-2">
+                <button
+                  type="button"
+                  disabled={liveRatesLoading}
+                  onClick={onFetchLiveRates}
+                  className="inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-2.5 text-[11px] font-semibold text-white shadow-2xs transition hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {liveRatesLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {liveRatesLoading
+                    ? 'Checking hotel rates…'
+                    : liveRatesLoadedCount > 0
+                      ? `Refresh live hotel rates (${liveRatesLoadedCount} loaded)`
+                      : `Check live hotel rates (${nuiteeInRadiusCount} in radius)`}
+                  {liveRatesMode && liveRatesMode !== 'live' && (
+                    <span className="rounded bg-white/20 px-1 py-0.25 text-[9px] uppercase">
+                      {liveRatesMode}
+                    </span>
+                  )}
+                </button>
+                {liveRatesError && (
+                  <p role="status" className="mt-1 text-[10px] font-medium text-red-700">
+                    {liveRatesError}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Unified Source Filter Chips */}
