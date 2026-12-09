@@ -3,6 +3,7 @@ import {
   Bookmark,
   ChevronDown,
   ChevronUp,
+  Clock,
   Eye,
   EyeOff,
   Heart,
@@ -25,6 +26,7 @@ interface SpareRoomFiltersPanelProps {
   currentUser: AuthUser | null;
   filters: SpareRoomFilters;
   showListings: boolean;
+  showFreshness: boolean;
   inRadiusCount: number;
   totalCount: number;
   isBackendLive: boolean;
@@ -35,6 +37,7 @@ interface SpareRoomFiltersPanelProps {
   onChangeFilters: (next: SpareRoomFilters) => void;
   onResetFilters: () => void;
   onToggleShow: (next: boolean) => void;
+  onToggleFreshness: (next: boolean) => void;
   onCreateGroup: (name: string, color: string) => void;
   onDeleteGroup: (id: string) => void;
   onSaveSpareRoomPreset: (name: string) => void;
@@ -128,6 +131,7 @@ export function SpareRoomFiltersPanel({
   currentUser,
   filters,
   showListings,
+  showFreshness,
   inRadiusCount,
   totalCount,
   isBackendLive,
@@ -138,6 +142,7 @@ export function SpareRoomFiltersPanel({
   onChangeFilters,
   onResetFilters,
   onToggleShow,
+  onToggleFreshness,
   onCreateGroup,
   onDeleteGroup,
   onSaveSpareRoomPreset,
@@ -196,6 +201,22 @@ export function SpareRoomFiltersPanel({
         </button>
 
         <div className="flex shrink-0 items-center gap-1">
+          {currentUser && isBackendLive && (
+            <button
+              type="button"
+              onClick={() => onToggleFreshness(!showFreshness)}
+              aria-pressed={showFreshness}
+              title={showFreshness ? 'Hide postcode scan freshness heatmap' : 'Show postcode scan freshness heatmap'}
+              aria-label={showFreshness ? 'Hide postcode scan freshness heatmap' : 'Show postcode scan freshness heatmap'}
+              className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+                showFreshness
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-200 bg-white text-slate-400 hover:text-slate-700'
+              }`}
+            >
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onToggleShow(!showListings)}
@@ -264,6 +285,22 @@ export function SpareRoomFiltersPanel({
         </button>
 
         <div className="flex shrink-0 items-center gap-1">
+          {currentUser && isBackendLive && (
+            <button
+              type="button"
+              onClick={() => onToggleFreshness(!showFreshness)}
+              aria-pressed={showFreshness}
+              title={showFreshness ? 'Hide postcode scan freshness heatmap' : 'Show postcode scan freshness heatmap'}
+              aria-label={showFreshness ? 'Hide postcode scan freshness heatmap' : 'Show postcode scan freshness heatmap'}
+              className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+                showFreshness
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-200 bg-white text-slate-400 hover:text-slate-700'
+              }`}
+            >
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onToggleShow(!showListings)}

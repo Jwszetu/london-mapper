@@ -264,6 +264,32 @@ export interface ListingStats {
   priceDrops: number;
 }
 
+export interface DripStatus {
+  enabled: boolean;
+  activeNow: boolean;
+  quietHoursActive?: boolean;
+  consecutiveErrors?: number;
+  backoffUntil?: string;
+  cycleTotal: number;
+  cycleDone: number;
+  lastArea?: string;
+  lastRunAt?: string;
+  nextArea?: string;
+  nextRunAt?: string;
+  cycleStartedAt?: string;
+  intervalMinMin: number;
+  intervalMaxMin: number;
+}
+
+export interface PostcodeFreshness {
+  postcode: string;
+  lastSyncedAt?: string;
+  cardsSeen: number;
+  newSaved: number;
+  lat: number;
+  lon: number;
+}
+
 export interface AdminOverviewPayload {
   inviteOnly: boolean;
   hasStaticInviteCode: boolean;
@@ -274,6 +300,7 @@ export interface AdminOverviewPayload {
   listingTotal: number;
   cachedStreetIsochrones: number;
   syncStatus: SyncJobStatus;
+  dripStatus: DripStatus;
 }
 
 export interface MapperFilterState {
@@ -730,6 +757,26 @@ export async function refreshTflNetwork(): Promise<{ stationCount: number; lineC
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `POST /api/network/refresh failed: ${res.status}`);
   return data;
+}
+
+export async function toggleAdminDrip(enabled: boolean): Promise<DripStatus> {
+  const res = await fetch('/api/admin/drip', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `POST /api/admin/drip failed: ${res.status}`);
+  return data.dripStatus;
+}
+
+export async function fetchListingsFreshness(signal?: AbortSignal): Promise<{
+  postcodes: PostcodeFreshness[];
+  dripStatus: DripStatus;
+}> {
+  const res = await fetch('/api/listings/freshness', { signal });
+  if (!res.ok) return { postcodes: [], dripStatus: { enabled: false, activeNow: false, cycleTotal: 0, cycleDone: 0, intervalMinMin: 8, intervalMaxMin: 12 } };
+  return res.json();
 }
 
 export async function requestDrilldown(params: {

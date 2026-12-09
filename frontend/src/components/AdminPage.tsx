@@ -25,6 +25,7 @@ import {
   refreshTflNetwork,
   revokeInviteCode,
   seedSampleListings,
+  toggleAdminDrip,
   updateAdminSettings,
   updateUserRole,
 } from '../services/apiClient';
@@ -221,6 +222,21 @@ export function AdminPage({
       setOverview((prev) => (prev ? { ...prev, invites } : prev));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete invite');
+    }
+  }
+
+  async function handleToggleDrip(next: boolean) {
+    setError(null);
+    try {
+      const dripStatus = await toggleAdminDrip(next);
+      setOverview((prev) => (prev ? { ...prev, dripStatus } : prev));
+      setNotice(
+        dripStatus.enabled
+          ? `Auto-drip background sweep resumed (1 random postcode every ${dripStatus.intervalMinMin}–${dripStatus.intervalMaxMin} min, quiet 01:00–06:30 UK).`
+          : 'Auto-drip background sweep paused.'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to toggle auto-drip');
     }
   }
 
@@ -562,14 +578,68 @@ export function AdminPage({
 
             {/* Section 2: Data Sync & Network Refresh */}
             <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
-              <div className="flex items-center gap-2 border-b border-slate-200/80 pb-4">
-                <Database className="h-4 w-4 text-teal-700" aria-hidden="true" />
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">SpareRoom Sync &amp; TfL Data</h2>
-                  <p className="text-xs text-slate-500">
-                    Trigger background crawls into SQLite or refresh the TfL station graph.
-                  </p>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-4">
+                <div className="flex items-center gap-2">
+                  <Database className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">SpareRoom Sync &amp; TfL Data</h2>
+                    <p className="text-xs text-slate-500">
+                      Low-noise random drip runs automatically (1 postcode every {overview.dripStatus.intervalMinMin}–{overview.dripStatus.intervalMaxMin}m · quiet 01:00–06:30 UK · 3-strike 2h backoff).
+                    </p>
+                  </div>
                 </div>
+
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 select-none">
+                  <input
+                    type="checkbox"
+                    checked={overview.dripStatus.enabled}
+                    onChange={(e) => void handleToggleDrip(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-teal-700"
+                  />
+                  Auto-drip enabled
+                </label>
+              </div>
+
+              {/* Auto-Drip Live Status */}
+              <div className="mt-4 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        overview.dripStatus.backoffUntil
+                          ? 'bg-amber-500'
+                          : overview.dripStatus.quietHoursActive
+                            ? 'bg-indigo-400'
+                            : overview.dripStatus.activeNow
+                              ? 'animate-pulse bg-emerald-500'
+                              : overview.dripStatus.enabled
+                                ? 'bg-teal-600'
+                                : 'bg-slate-400'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    {overview.dripStatus.backoffUntil
+                      ? `3-strike cooldown active (resumes ${formatDate(overview.dripStatus.backoffUntil)})`
+                      : overview.dripStatus.quietHoursActive
+                        ? 'Overnight quiet hours (01:00–06:30 UK)'
+                        : overview.dripStatus.activeNow
+                          ? `Drip scanning ${overview.dripStatus.nextArea || 'postcode'} now…`
+                          : overview.dripStatus.enabled
+                            ? 'Auto-drip active (~18h daily London cycle)'
+                            : 'Auto-drip paused'}
+                  </span>
+                  <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-600">
+                    {overview.dripStatus.cycleDone}/{overview.dripStatus.cycleTotal} postcodes
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  {overview.dripStatus.lastArea
+                    ? `Last scanned: ${overview.dripStatus.lastArea} (${formatDate(overview.dripStatus.lastRunAt)})`
+                    : 'Waiting for first postcode in current cycle'}
+                  {overview.dripStatus.enabled && overview.dripStatus.nextArea
+                    ? ` · Next: ${overview.dripStatus.nextArea} (${formatDate(overview.dripStatus.nextRunAt)})`
+                    : ''}
+                </p>
               </div>
 
               {isRunning && activeSync && (

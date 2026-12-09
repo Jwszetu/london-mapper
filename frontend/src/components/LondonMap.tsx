@@ -8,6 +8,7 @@ import type { PickingInfo } from '@deck.gl/core';
 import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
 import { BAND_PALETTE } from '../utils/isochroneBands';
 import type { MatchedListing } from '../utils/listingFilter';
+import type { PostcodeFreshness } from '../services/apiClient';
 import type {
   IsochroneBandProperties,
   IsochroneResponse,
@@ -26,12 +27,32 @@ interface LondonMapProps {
   visibleBands: FeatureCollection<Polygon | MultiPolygon, IsochroneBandProperties>;
   matchedListings: MatchedListing[];
   showListings: boolean;
+  showFreshness: boolean;
+  freshnessPostcodes: PostcodeFreshness[];
   selectedListingId: string | null;
   hoveredStationId: string | null;
   inspectedStationId: string | null;
   onHoverStation: (stationId: string | null) => void;
   onInspectStation: (station: Station) => void;
   onSelectListing: (matched: MatchedListing) => void;
+}
+
+function freshnessColor(lastSyncedAt?: string): [number, number, number, number] {
+  if (!lastSyncedAt) return [148, 163, 184, 85]; // slate (never scanned)
+  const ageHours = (Date.now() - new Date(lastSyncedAt).getTime()) / (1000 * 60 * 60);
+  if (ageHours <= 6) return [16, 185, 129, 130]; // emerald (<6h)
+  if (ageHours <= 18) return [20, 184, 166, 115]; // teal (6-18h)
+  if (ageHours <= 36) return [245, 158, 11, 120]; // amber (18-36h)
+  return [244, 63, 94, 110]; // rose (>36h)
+}
+
+function formatAgeLabel(lastSyncedAt?: string): string {
+  if (!lastSyncedAt) return 'Not scanned yet';
+  const mins = Math.max(0, Math.round((Date.now() - new Date(lastSyncedAt).getTime()) / 60000));
+  if (mins < 60) return `Updated ${mins}m ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 48) return `Updated ${hrs}h ago`;
+  return `Updated ${Math.round(hrs / 24)}d ago`;
 }
 
 interface SegmentDatum {
@@ -64,6 +85,8 @@ export function LondonMap({
   visibleBands,
   matchedListings,
   showListings,
+  showFreshness,
+  freshnessPostcodes,
   selectedListingId,
   hoveredStationId,
   inspectedStationId,
@@ -74,6 +97,11 @@ export function LondonMap({
   const mapRef = useRef<MapRef>(null);
   const [zoom, setZoom] = useState(11.6);
   const [hoveredListingId, setHoveredListingId] = useState<string | null>(null);
+  const [hoveredFreshness, setHoveredFreshness] = useState<{
+    x: number;
+    y: number;
+    item: PostcodeFreshness;
+  } | null>(null);
   const [hoverInfo, setHoverInfo] = useState<{
     x: number;
     y: number;
@@ -201,6 +229,48 @@ export function LondonMap({
           return BAND_PALETTE[idx % BAND_PALETTE.length].rgba;
         },
       }),
+
+      ...(showFreshness
+        ? [
+            new ScatterplotLayer<PostcodeFreshness>({
+              id: 'postcode-freshness-heat',
+              data: freshnessPostcodes,
+              pickable: true,
+              stroked: true,
+              filled: true,
+              radiusUnits: 'meters',
+              radiusMinPixels: 16,
+              radiusMaxPixels: 42,
+              lineWidthMinPixels: 1,
+              parameters: flat2DParams,
+              getPosition: (d) => [d.lon, d.lat],
+              getRadius: 720,
+              getFillColor: (d) => freshnessColor(d.lastSyncedAt),
+              getLineColor: [255, 255, 255, 190],
+              onHover: (info: PickingInfo<PostcodeFreshness>) => {
+                if (info.object) {
+                  setHoveredFreshness({ x: info.x, y: info.y, item: info.object });
+                } else {
+                  setHoveredFreshness(null);
+                }
+              },
+            }),
+            new TextLayer<PostcodeFreshness>({
+              id: 'postcode-freshness-labels',
+              data: freshnessPostcodes,
+              pickable: false,
+              parameters: flat2DParams,
+              getPosition: (d) => [d.lon, d.lat],
+              getText: (d) => d.postcode,
+              getSize: 10,
+              getColor: [15, 23, 42, 230],
+              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+              fontWeight: 700,
+              outlineWidth: 2,
+              outlineColor: [255, 255, 255, 230],
+            }),
+          ]
+        : []),
 
       new PathLayer<SegmentDatum>({
         id: 'tube-network-faded',
@@ -330,6 +400,8 @@ export function LondonMap({
   }, [
     displayStations,
     visibleBands,
+    showFreshness,
+    freshnessPostcodes,
     isochrone.destination.id,
     segmentsData,
     highlightedRouteSegments,
@@ -574,6 +646,53 @@ export function LondonMap({
               Click station for route details
             </div>
           )}
+        </div>
+      )}
+
+      {showFreshness && hoveredFreshness && !hoverInfo && (
+        <div
+          className="pointer-events-none fixed z-40 -translate-x-1/2 -translate-y-full rounded-lg border border-slate-200/90 bg-white/96 px-2.5 py-1.5 text-xs shadow-lg backdrop-blur-sm"
+          style={{ left: hoveredFreshness.x, top: hoveredFreshness.y - 12 }}
+        >
+          <div className="font-mono font-bold text-slate-900">{hoveredFreshness.item.postcode}</div>
+          <div className="text-[11px] text-slate-600">
+            {formatAgeLabel(hoveredFreshness.item.lastSyncedAt)}
+          </div>
+          {hoveredFreshness.item.lastSyncedAt && (
+            <div className="font-mono text-[10px] text-slate-400">
+              {hoveredFreshness.item.cardsSeen} ads · +{hoveredFreshness.item.newSaved} new
+            </div>
+          )}
+        </div>
+      )}
+
+      {showFreshness && (
+        <div className="pointer-events-auto absolute bottom-16 right-4 z-20 rounded-xl border border-slate-200/90 bg-white/95 px-3 py-2 text-[10px] shadow-lg backdrop-blur-md">
+          <div className="mb-1 font-bold uppercase tracking-wider text-slate-600">
+            Scan Freshness
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 font-medium text-slate-700">
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+              &lt; 6h
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-full bg-teal-500" />
+              6–18h
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
+              18–36h
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
+              &gt; 36h
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-full bg-slate-400" />
+              Pending
+            </span>
+          </div>
         </div>
       )}
     </div>

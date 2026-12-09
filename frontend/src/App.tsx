@@ -25,6 +25,7 @@ import {
   fetchIsochrone,
   fetchListingGroups,
   fetchListings,
+  fetchListingsFreshness,
   fetchNetwork,
   fetchSavedFilters,
   fetchShortlist,
@@ -48,6 +49,7 @@ import type {
   Listing,
   ListingGroup,
   MapperFilterState,
+  PostcodeFreshness,
   SavedFilterPreset,
   SavedListing,
   ShortlistItem,
@@ -161,6 +163,8 @@ export default function App() {
   const [listingGroups, setListingGroups] = useState<ListingGroup[]>([]);
   const [savedListings, setSavedListings] = useState<SavedListing[]>([]);
   const [showListings, setShowListings] = useState<boolean>(true);
+  const [showFreshness, setShowFreshness] = useState<boolean>(false);
+  const [freshnessPostcodes, setFreshnessPostcodes] = useState<PostcodeFreshness[]>([]);
   const [spareRoomFilters, setSpareRoomFilters] = useState<SpareRoomFilters>({});
   const [selectedListingId, setSelectedListingId] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncJobStatus | null>(null);
@@ -424,6 +428,16 @@ export default function App() {
     }
   }
 
+  // Fetch postcode freshness heatmap data when toggled ON
+  useEffect(() => {
+    if (!showFreshness || !currentUser || dataSource === 'dummy') return;
+    const controller = new AbortController();
+    fetchListingsFreshness(controller.signal)
+      .then((res) => setFreshnessPostcodes(res.postcodes))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [showFreshness, currentUser, dataSource]);
+
   // Re-fetch listings when signed-in user toggles "Show gone"
   useEffect(() => {
     if (dataSource === 'dummy' || !currentUser) return;
@@ -661,6 +675,8 @@ export default function App() {
     setCurrentUser(null);
     setAdminOpen(false);
     setListings([]);
+    setShowFreshness(false);
+    setFreshnessPostcodes([]);
     setSelectedListingId(null);
     setSyncStatus(null);
     setListingGroups([]);
@@ -800,6 +816,8 @@ export default function App() {
           visibleBands={visibleBands}
           matchedListings={matchedListings}
           showListings={showListings}
+          showFreshness={showFreshness}
+          freshnessPostcodes={freshnessPostcodes}
           selectedListingId={selectedListingId}
           hoveredStationId={hoveredStationId}
           inspectedStationId={inspectedStationId}
@@ -1060,6 +1078,7 @@ export default function App() {
           currentUser={currentUser}
           filters={spareRoomFilters}
           showListings={showListings}
+          showFreshness={showFreshness}
           inRadiusCount={matchedListings.length}
           totalCount={listings.length}
           isBackendLive={dataSource !== 'dummy'}
@@ -1074,6 +1093,7 @@ export default function App() {
             setActiveCoupledPresetId(null);
           }}
           onToggleShow={setShowListings}
+          onToggleFreshness={setShowFreshness}
           onCreateGroup={handleCreateListingGroup}
           onDeleteGroup={handleDeleteListingGroup}
           onSaveSpareRoomPreset={handleSaveSpareRoomPreset}
