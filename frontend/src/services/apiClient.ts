@@ -226,22 +226,29 @@ export interface ListingGroupsPayload {
   requiresAuth?: boolean;
 }
 
+export type UserRole = 'admin' | 'operator' | 'user';
+
 export interface AuthUser {
   id: string;
   email: string;
   displayName: string;
+  role?: UserRole;
   createdAt: string;
   isAdmin?: boolean;
+  isOperator?: boolean;
+  isBootstrapAdmin?: boolean;
 }
 
 export interface AuthStatusPayload {
   user: AuthUser | null;
   inviteRequired: boolean;
+  smtpConfigured: boolean;
 }
 
 export interface InviteCode {
   code: string;
   label: string;
+  role?: UserRole;
   createdBy: string;
   maxUses: number;
   usesCount: number;
@@ -260,6 +267,7 @@ export interface ListingStats {
 export interface AdminOverviewPayload {
   inviteOnly: boolean;
   hasStaticInviteCode: boolean;
+  smtpConfigured: boolean;
   invites: InviteCode[];
   users: AuthUser[];
   listingStats: ListingStats;
@@ -500,11 +508,12 @@ export async function seedSampleListings(replace = true): Promise<Listing[]> {
 
 export async function fetchAuthStatus(signal?: AbortSignal): Promise<AuthStatusPayload> {
   const res = await fetch('/api/auth/me', { signal });
-  if (!res.ok) return { user: null, inviteRequired: false };
+  if (!res.ok) return { user: null, inviteRequired: false, smtpConfigured: false };
   const data = await res.json();
   return {
     user: data.user ?? null,
     inviteRequired: Boolean(data.inviteRequired),
+    smtpConfigured: Boolean(data.smtpConfigured),
   };
 }
 
@@ -549,6 +558,34 @@ export async function loginAccount(params: {
 
 export async function logoutAccount(): Promise<void> {
   await fetch('/api/auth/logout', { method: 'POST' });
+}
+
+export async function requestPasswordReset(email: string): Promise<{
+  ok: boolean;
+  smtpConfigured: boolean;
+  message: string;
+}> {
+  const res = await fetch('/api/auth/forgot-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+export async function resetPasswordWithToken(params: {
+  token: string;
+  newPassword: string;
+}): Promise<void> {
+  const res = await fetch('/api/auth/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Password reset failed (${res.status})`);
 }
 
 export async function fetchActiveFilterState(signal?: AbortSignal): Promise<ActiveFilterState | null> {
@@ -626,6 +663,7 @@ export async function updateAdminSettings(params: { inviteOnly: boolean }): Prom
 
 export async function createInviteCode(params: {
   label?: string;
+  role?: UserRole;
   maxUses: number;
   ttlHours: number;
 }): Promise<{ invite: InviteCode; invites: InviteCode[] }> {
@@ -636,6 +674,30 @@ export async function createInviteCode(params: {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `POST /api/admin/invites failed: ${res.status}`);
+  return data;
+}
+
+export async function updateUserRole(userId: string, role: UserRole): Promise<AuthUser[]> {
+  const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/role`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Update role failed (${res.status})`);
+  return data.users ?? [];
+}
+
+export async function generateUserResetLink(userId: string): Promise<{
+  token: string;
+  expiresAt: string;
+  email: string;
+}> {
+  const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/reset-link`, {
+    method: 'POST',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Generate reset link failed (${res.status})`);
   return data;
 }
 

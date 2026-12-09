@@ -1,16 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, LogIn, UserPlus, X } from 'lucide-react';
-import { loginAccount, registerAccount } from '../services/apiClient';
+import { ArrowLeft, Eye, EyeOff, KeyRound, LogIn, UserPlus, X } from 'lucide-react';
+import {
+  loginAccount,
+  registerAccount,
+  requestPasswordReset,
+  resetPasswordWithToken,
+} from '../services/apiClient';
 import type { AuthUser } from '../services/apiClient';
 import { LogoMark } from './LogoMark';
+
+type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
 
 interface AuthModalProps {
   open: boolean;
   initialMode?: 'login' | 'register';
   initialInviteCode?: string;
+  initialResetToken?: string;
   reason?: string | null;
   inviteRequired?: boolean;
   onSuccess: (user: AuthUser) => void;
+  onResetComplete?: () => void;
   onClose: () => void;
 }
 
@@ -18,30 +27,40 @@ export function AuthModal({
   open,
   initialMode = 'login',
   initialInviteCode = '',
+  initialResetToken = '',
   reason,
   inviteRequired = false,
   onSuccess,
+  onResetComplete,
   onClose,
 }: AuthModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const pointerDownOutsideRef = useRef(false);
 
-  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
+  const [mode, setMode] = useState<AuthMode>(initialMode);
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState(initialInviteCode);
+  const [resetToken, setResetToken] = useState(initialResetToken);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
 
   useEffect(() => {
-    setMode(initialInviteCode ? 'register' : initialMode);
-    if (initialInviteCode) {
+    if (initialResetToken) {
+      setMode('reset');
+      setResetToken(initialResetToken);
+    } else if (initialInviteCode) {
+      setMode('register');
       setInviteCode(initialInviteCode);
+    } else {
+      setMode(initialMode);
     }
     setError(null);
-  }, [initialMode, initialInviteCode, open]);
+    setInfo(null);
+  }, [initialMode, initialInviteCode, initialResetToken, open]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -68,8 +87,23 @@ export function AuthModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfo(null);
     setSubmitting(true);
     try {
+      if (mode === 'forgot') {
+        const res = await requestPasswordReset(email);
+        setInfo(res.message);
+        return;
+      }
+      if (mode === 'reset') {
+        await resetPasswordWithToken({ token: resetToken, newPassword: password });
+        setPassword('');
+        setResetToken('');
+        onResetComplete?.();
+        setMode('login');
+        setInfo('Password updated! You can now sign in with your new password.');
+        return;
+      }
       const user =
         mode === 'register'
           ? await registerAccount({
@@ -90,6 +124,22 @@ export function AuthModal({
     }
   };
 
+  const heading =
+    mode === 'login'
+      ? 'Sign in to London Mapper'
+      : mode === 'register'
+        ? 'Create your account'
+        : mode === 'forgot'
+          ? 'Reset your password'
+          : 'Choose a new password';
+
+  const subtitle =
+    mode === 'forgot'
+      ? 'Enter your email and we will send you a one-time reset link.'
+      : mode === 'reset'
+        ? 'Your one-time reset link is ready. Enter a new password below.'
+        : reason || 'Save commute & rental filters and manage your own shortlist groups.';
+
   return (
     <dialog
       ref={dialogRef}
@@ -105,18 +155,16 @@ export function AuthModal({
         }
         pointerDownOutsideRef.current = false;
       }}
-      className="m-auto w-[min(92vw,400px)] rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl"
+      className="m-auto w-[min(92vw,410px)] rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl"
     >
       <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
         <div className="flex items-center gap-2.5">
           <LogoMark className="h-8 w-8 shrink-0 shadow-xs" />
           <div>
             <h2 id="auth-modal-title" className="text-base font-bold text-slate-900">
-              {mode === 'login' ? 'Sign in to London Mapper' : 'Create your account'}
+              {heading}
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {reason || 'Save commute & rental filters and manage your own shortlist groups.'}
-            </p>
+            <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>
           </div>
         </div>
         <button
@@ -129,41 +177,45 @@ export function AuthModal({
         </button>
       </div>
 
-      {/* Mode switcher */}
-      <div className="px-5 pt-4">
-        <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('login');
-              setError(null);
-            }}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 transition ${
-              mode === 'login'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-            Sign in
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('register');
-              setError(null);
-            }}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 transition ${
-              mode === 'register'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-            Create account
-          </button>
+      {/* Mode switcher (Sign in / Create account) */}
+      {(mode === 'login' || mode === 'register') && (
+        <div className="px-5 pt-4">
+          <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setError(null);
+                setInfo(null);
+              }}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 transition ${
+                mode === 'login'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+              Sign in
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('register');
+                setError(null);
+                setInfo(null);
+              }}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 transition ${
+                mode === 'register'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              Create account
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-3.5 px-5 py-4">
         {mode === 'register' && (
@@ -185,62 +237,78 @@ export function AuthModal({
           </div>
         )}
 
-        <div>
-          <label htmlFor="auth-email" className="mb-1 block text-xs font-semibold text-slate-700">
-            Email address
-          </label>
-          <input
-            id="auth-email"
-            name="email"
-            type="email"
-            autoComplete="username"
-            spellCheck={false}
-            enterKeyHint="next"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
-            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
-          />
-        </div>
-
-        <div>
-          <div className="mb-1 flex items-center justify-between">
-            <label htmlFor="auth-password" className="block text-xs font-semibold text-slate-700">
-              Password
+        {mode !== 'reset' && (
+          <div>
+            <label htmlFor="auth-email" className="mb-1 block text-xs font-semibold text-slate-700">
+              Email address
             </label>
-            {mode === 'register' && (
-              <span className="text-[11px] text-slate-400">At least 8 characters</span>
-            )}
-          </div>
-          <div className="relative">
             <input
-              id="auth-password"
-              name={mode === 'register' ? 'new-password' : 'current-password'}
-              type={showPassword ? 'text' : 'password'}
-              autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-              enterKeyHint="done"
-              minLength={mode === 'register' ? 8 : undefined}
+              id="auth-email"
+              name="email"
+              type="email"
+              autoComplete="username"
+              spellCheck={false}
+              enterKeyHint={mode === 'forgot' ? 'done' : 'next'}
               required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-10 pl-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
             />
-            <button
-              type="button"
-              onClick={() => setShowPassword((v) => !v)}
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
-              className="absolute top-1/2 right-2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-            >
-              {showPassword ? (
-                <EyeOff className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Eye className="h-4 w-4" aria-hidden="true" />
-              )}
-            </button>
           </div>
-        </div>
+        )}
+
+        {mode !== 'forgot' && (
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label htmlFor="auth-password" className="block text-xs font-semibold text-slate-700">
+                {mode === 'reset' ? 'New password' : 'Password'}
+              </label>
+              {mode === 'login' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('forgot');
+                    setError(null);
+                    setInfo(null);
+                  }}
+                  className="text-[11px] font-semibold text-teal-700 hover:underline"
+                >
+                  Forgot password?
+                </button>
+              ) : (
+                <span className="text-[11px] text-slate-400">At least 8 characters</span>
+              )}
+            </div>
+            <div className="relative">
+              <input
+                id="auth-password"
+                name={mode === 'login' ? 'current-password' : 'new-password'}
+                type={showPassword ? 'text' : 'password'}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                enterKeyHint="done"
+                minLength={mode === 'login' ? undefined : 8}
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-10 pl-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute top-1/2 right-2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                {showPassword ? (
+                  <EyeOff className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Eye className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          </div>
+        )}
 
         {mode === 'register' && inviteRequired && (
           <div>
@@ -263,6 +331,12 @@ export function AuthModal({
           </div>
         )}
 
+        {info && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+            {info}
+          </div>
+        )}
+
         {error && (
           <div
             role="alert"
@@ -277,14 +351,38 @@ export function AuthModal({
           disabled={submitting}
           className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-teal-800 disabled:opacity-50"
         >
+          {mode === 'reset' && <KeyRound className="h-4 w-4" aria-hidden="true" />}
           {submitting
             ? mode === 'login'
               ? 'Signing in…'
-              : 'Creating account…'
+              : mode === 'register'
+                ? 'Creating account…'
+                : mode === 'forgot'
+                  ? 'Sending…'
+                  : 'Updating password…'
             : mode === 'login'
               ? 'Sign in'
-              : 'Create account'}
+              : mode === 'register'
+                ? 'Create account'
+                : mode === 'forgot'
+                  ? 'Send reset link'
+                  : 'Set new password'}
         </button>
+
+        {(mode === 'forgot' || mode === 'reset') && (
+          <button
+            type="button"
+            onClick={() => {
+              setMode('login');
+              setError(null);
+              setInfo(null);
+            }}
+            className="inline-flex w-full items-center justify-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            Back to sign in
+          </button>
+        )}
       </form>
     </dialog>
   );

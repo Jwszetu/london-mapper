@@ -118,16 +118,20 @@ export function UserProfileMenu({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <p className="truncate text-xs font-bold text-slate-900">{user.displayName}</p>
-                {user.isAdmin && (
+                {user.isAdmin ? (
                   <span className="rounded-full bg-teal-100 px-1.5 py-0.25 text-[9px] font-bold uppercase tracking-wide text-teal-800">
                     Admin
                   </span>
-                )}
+                ) : user.isOperator ? (
+                  <span className="rounded-full bg-indigo-100 px-1.5 py-0.25 text-[9px] font-bold uppercase tracking-wide text-indigo-800">
+                    Operator
+                  </span>
+                ) : null}
               </div>
               <p className="truncate text-[11px] text-slate-500">{user.email}</p>
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              {user.isAdmin && onOpenAdmin && (
+              {(user.isAdmin || user.isOperator) && onOpenAdmin && (
                 <button
                   type="button"
                   onClick={() => {
@@ -137,7 +141,7 @@ export function UserProfileMenu({
                   className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-teal-800"
                 >
                   <Shield className="h-3 w-3" aria-hidden="true" />
-                  Admin
+                  {user.isAdmin ? 'Admin' : 'Panel'}
                 </button>
               )}
               <button

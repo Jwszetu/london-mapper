@@ -21,14 +21,23 @@ import {
   createInviteCode,
   deleteInviteCode,
   fetchAdminOverview,
+  generateUserResetLink,
   refreshTflNetwork,
   revokeInviteCode,
   seedSampleListings,
   updateAdminSettings,
+  updateUserRole,
 } from '../services/apiClient';
-import type { AdminOverviewPayload, InviteCode, SyncJobStatus } from '../services/apiClient';
+import type {
+  AdminOverviewPayload,
+  AuthUser,
+  InviteCode,
+  SyncJobStatus,
+  UserRole,
+} from '../services/apiClient';
 
 interface AdminPageProps {
+  currentUser: AuthUser;
   syncStatus: SyncJobStatus | null;
   reachableStationCount: number;
   onStartRadiusSync: () => void;
@@ -65,6 +74,7 @@ function formatDate(iso?: string): string {
 }
 
 export function AdminPage({
+  currentUser,
   syncStatus,
   reachableStationCount,
   onStartRadiusSync,
@@ -74,6 +84,7 @@ export function AdminPage({
   onInviteOnlyChanged,
   onClose,
 }: AdminPageProps) {
+  const isAdmin = Boolean(currentUser.isAdmin);
   const [overview, setOverview] = useState<AdminOverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -81,6 +92,7 @@ export function AdminPage({
 
   // Invite creation form
   const [label, setLabel] = useState('');
+  const [inviteRole, setInviteRole] = useState<UserRole>('user');
   const [maxUses, setMaxUses] = useState<number>(1);
   const [ttlHours, setTtlHours] = useState<number>(168); // 7 days
   const [creatingInvite, setCreatingInvite] = useState(false);
@@ -157,6 +169,7 @@ export function AdminPage({
     try {
       const res = await createInviteCode({
         label: label.trim(),
+        role: isAdmin ? inviteRole : 'user',
         maxUses,
         ttlHours,
       });
@@ -167,6 +180,29 @@ export function AdminPage({
       setError(err instanceof Error ? err.message : 'Failed to create invite code');
     } finally {
       setCreatingInvite(false);
+    }
+  }
+
+  async function handleRoleChange(userId: string, role: UserRole) {
+    setError(null);
+    try {
+      const users = await updateUserRole(userId, role);
+      setOverview((prev) => (prev ? { ...prev, users } : prev));
+      setNotice(`Updated user role to ${role}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update role');
+    }
+  }
+
+  async function handleCopyResetLink(user: AuthUser) {
+    setError(null);
+    try {
+      const res = await generateUserResetLink(user.id);
+      const resetUrl = `${window.location.origin}/?reset=${encodeURIComponent(res.token)}`;
+      await copyText(`reset:${user.id}`, resetUrl);
+      setNotice(`Copied 30-minute one-time password reset link for ${user.email}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to generate reset link');
     }
   }
 
@@ -257,10 +293,12 @@ export function AdminPage({
               </span>
               <div>
                 <h1 className="text-sm font-bold tracking-tight text-slate-900">
-                  Admin Control Panel
+                  {isAdmin ? 'Admin Control Panel' : 'Operator Control Panel'}
                 </h1>
                 <p className="text-[11px] text-slate-500">
-                  Invite codes, SpareRoom sync, and destructive database actions
+                  {isAdmin
+                    ? 'RBAC roles, password resets, invite codes, sync & database actions'
+                    : 'Invite codes and SpareRoom / TfL data sync'}
                 </p>
               </div>
             </div>
@@ -333,15 +371,17 @@ export function AdminPage({
                   </div>
                 </div>
 
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 select-none">
-                  <input
-                    type="checkbox"
-                    checked={overview.inviteOnly}
-                    onChange={(e) => void handleToggleInviteOnly(e.target.checked)}
-                    className="h-3.5 w-3.5 accent-teal-700"
-                  />
-                  Require invite code to sign up
-                </label>
+                {isAdmin && (
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 select-none">
+                    <input
+                      type="checkbox"
+                      checked={overview.inviteOnly}
+                      onChange={(e) => void handleToggleInviteOnly(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-teal-700"
+                    />
+                    Require invite code to sign up
+                  </label>
+                )}
               </div>
 
               {/* Create Invite Form */}
@@ -349,7 +389,7 @@ export function AdminPage({
                 onSubmit={handleCreateInvite}
                 className="mt-4 grid grid-cols-1 gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 sm:grid-cols-12"
               >
-                <div className="sm:col-span-5">
+                <div className={isAdmin ? 'sm:col-span-3' : 'sm:col-span-5'}>
                   <label htmlFor="invite-label" className="mb-1 block text-[11px] font-semibold text-slate-600">
                     Label (optional)
                   </label>
@@ -362,6 +402,24 @@ export function AdminPage({
                     className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
                   />
                 </div>
+
+                {isAdmin && (
+                  <div className="sm:col-span-2">
+                    <label htmlFor="invite-role" className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      Role
+                    </label>
+                    <select
+                      id="invite-role"
+                      value={inviteRole}
+                      onChange={(e) => setInviteRole(e.target.value as UserRole)}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                    >
+                      <option value="user">User</option>
+                      <option value="operator">Operator</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  </div>
+                )}
 
                 <div className="sm:col-span-2">
                   <label htmlFor="invite-uses" className="mb-1 block text-[11px] font-semibold text-slate-600">
@@ -434,6 +492,11 @@ export function AdminPage({
                             <span className={`rounded-full border px-2 py-0.25 text-[10px] font-semibold ${st.className}`}>
                               {st.label}
                             </span>
+                            {inv.role && inv.role !== 'user' && (
+                              <span className="rounded-full bg-indigo-50 px-2 py-0.25 text-[10px] font-semibold uppercase text-indigo-700">
+                                {inv.role}
+                              </span>
+                            )}
                             {inv.label && (
                               <span className="font-medium text-slate-700">{inv.label}</span>
                             )}
@@ -587,79 +650,128 @@ export function AdminPage({
               </div>
             </section>
 
-            {/* Section 3: Registered Users */}
+            {/* Section 3: Registered Users & RBAC */}
             <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
-              <div className="flex items-center gap-2 border-b border-slate-200/80 pb-4">
-                <Users className="h-4 w-4 text-teal-700" aria-hidden="true" />
-                <h2 className="text-sm font-bold text-slate-900">
-                  Registered Users ({overview.users.length})
-                </h2>
-              </div>
-
-              <div className="mt-3 divide-y divide-slate-100">
-                {overview.users.map((u) => (
-                  <div key={u.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-teal-700 text-xs font-bold uppercase text-white">
-                        {u.displayName.slice(0, 1)}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate font-semibold text-slate-900">{u.displayName}</span>
-                          {u.isAdmin && (
-                            <span className="rounded-full bg-teal-100 px-1.5 py-0.25 text-[9px] font-bold uppercase text-teal-800">
-                              Admin
-                            </span>
-                          )}
-                        </div>
-                        <p className="truncate text-[11px] text-slate-500">{u.email}</p>
-                      </div>
-                    </div>
-                    <span className="shrink-0 text-[11px] text-slate-400">
-                      Joined {formatDate(u.createdAt)}
-                    </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-4">
+                <div className="flex items-center gap-2">
+                  <Users className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">
+                      Registered Users ({overview.users.length})
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      {overview.smtpConfigured
+                        ? 'SMTP email resets are active. You can also generate manual 30-min reset links below.'
+                        : 'SMTP not configured — use "Reset link" to send a one-time 30-min password reset URL.'}
+                    </p>
                   </div>
-                ))}
-              </div>
-            </section>
-
-            {/* Section 4: Danger Zone */}
-            <section className="rounded-2xl border border-rose-200 bg-rose-50/40 p-5">
-              <div className="flex items-center gap-2 border-b border-rose-200/80 pb-3">
-                <AlertTriangle className="h-4 w-4 text-rose-600" aria-hidden="true" />
-                <div>
-                  <h2 className="text-sm font-bold text-rose-900">Danger Zone</h2>
-                  <p className="text-xs text-rose-700/80">
-                    Destructive database operations. Regular users never see or access these endpoints.
-                  </p>
                 </div>
               </div>
 
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={() => void handleSeedSamples()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                >
-                  Seed 30 Sample Listings
-                </button>
+              <div className="mt-3 divide-y divide-slate-100">
+                {overview.users.map((u) => {
+                  const effectiveRole: UserRole = u.role ?? (u.isAdmin ? 'admin' : u.isOperator ? 'operator' : 'user');
+                  const lockedRole = u.id === currentUser.id || Boolean(u.isBootstrapAdmin);
+                  return (
+                    <div key={u.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-xs">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-teal-700 text-xs font-bold uppercase text-white">
+                          {u.displayName.slice(0, 1)}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate font-semibold text-slate-900">{u.displayName}</span>
+                            {effectiveRole === 'admin' && (
+                              <span className="rounded-full bg-teal-100 px-1.5 py-0.25 text-[9px] font-bold uppercase text-teal-800">
+                                Admin
+                              </span>
+                            )}
+                            {effectiveRole === 'operator' && (
+                              <span className="rounded-full bg-indigo-100 px-1.5 py-0.25 text-[9px] font-bold uppercase text-indigo-800">
+                                Operator
+                              </span>
+                            )}
+                          </div>
+                          <p className="truncate text-[11px] text-slate-500">
+                            {u.email} · Joined {formatDate(u.createdAt)}
+                          </p>
+                        </div>
+                      </div>
 
-                <button
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={() => void handleClearListings()}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition disabled:opacity-50 ${
-                    confirmClear
-                      ? 'bg-rose-700 text-white shadow-sm hover:bg-rose-800'
-                      : 'border border-rose-300 bg-white text-rose-700 hover:bg-rose-50'
-                  }`}
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  {confirmClear ? 'Click again to permanently clear all listings' : 'Clear All Listings'}
-                </button>
+                      {isAdmin && (
+                        <div className="flex items-center gap-2">
+                          <select
+                            aria-label={`Role for ${u.email}`}
+                            value={effectiveRole}
+                            disabled={lockedRole}
+                            onChange={(e) => void handleRoleChange(u.id, e.target.value as UserRole)}
+                            title={lockedRole ? 'Bootstrap admin / self role cannot be demoted here' : 'Assign role'}
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 focus:border-teal-600 focus:outline-none disabled:opacity-50"
+                          >
+                            <option value="user">User</option>
+                            <option value="operator">Operator</option>
+                            <option value="admin">Admin</option>
+                          </select>
+
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyResetLink(u)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            {copiedKey === `reset:${u.id}` ? (
+                              <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                            ) : (
+                              <KeyRound className="h-3 w-3 text-teal-700" aria-hidden="true" />
+                            )}
+                            Reset link
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </section>
+
+            {/* Section 4: Danger Zone (Admin only) */}
+            {isAdmin && (
+              <section className="rounded-2xl border border-rose-200 bg-rose-50/40 p-5">
+                <div className="flex items-center gap-2 border-b border-rose-200/80 pb-3">
+                  <AlertTriangle className="h-4 w-4 text-rose-600" aria-hidden="true" />
+                  <div>
+                    <h2 className="text-sm font-bold text-rose-900">Danger Zone</h2>
+                    <p className="text-xs text-rose-700/80">
+                      Destructive database operations. Only admins can see or access these endpoints.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => void handleSeedSamples()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    Seed 30 Sample Listings
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => void handleClearListings()}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                      confirmClear
+                        ? 'bg-rose-700 text-white shadow-sm hover:bg-rose-800'
+                        : 'border border-rose-300 bg-white text-rose-700 hover:bg-rose-50'
+                    }`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    {confirmClear ? 'Click again to permanently clear all listings' : 'Clear All Listings'}
+                  </button>
+                </div>
+              </section>
+            )}
           </>
         )}
       </main>

@@ -117,6 +117,13 @@ export default function App() {
       return '';
     }
   });
+  const [urlResetToken, setUrlResetToken] = useState<string>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('reset')?.trim() ?? '';
+    } catch {
+      return '';
+    }
+  });
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [authModalReason, setAuthModalReason] = useState<string | null>(null);
   const [adminOpen, setAdminOpen] = useState<boolean>(false);
@@ -198,7 +205,7 @@ export default function App() {
         fetchSavedFilters(signal).catch(() => []),
         fetchActiveFilterState(signal).catch(() => null),
         fetchListings(false, signal).catch(() => []),
-        user.isAdmin ? fetchSyncStatus(signal).catch(() => null) : Promise.resolve(null),
+        user.isAdmin || user.isOperator ? fetchSyncStatus(signal).catch(() => null) : Promise.resolve(null),
       ]);
       setListingGroups(groupsRes.groups);
       setSavedListings(groupsRes.saved);
@@ -427,9 +434,9 @@ export default function App() {
     return () => controller.abort();
   }, [dataSource, currentUser, spareRoomFilters.includeGone]);
 
-  // Poll sync job status while running (admin-only) and stream newly saved listings onto the map
+  // Poll sync job status while running (admin/operator) and stream newly saved listings onto the map
   useEffect(() => {
-    if (dataSource === 'dummy' || !currentUser?.isAdmin || !syncStatus?.running) return;
+    if (dataSource === 'dummy' || !(currentUser?.isAdmin || currentUser?.isOperator) || !syncStatus?.running) return;
     let lastSaved = syncStatus.newSaved;
     const timer = window.setInterval(async () => {
       try {
@@ -635,14 +642,18 @@ export default function App() {
     setAuthModalOpen(true);
   }
 
-  // If visitor opened a shareable /?invite=CODE link while signed out, open Create Account modal
+  // If visitor opened a shareable /?invite=CODE or /?reset=TOKEN link, open AuthModal
   useEffect(() => {
-    if (!urlInviteCode || dataSource === 'dummy') return;
-    if (!currentUser) {
+    if (dataSource === 'dummy') return;
+    if (urlResetToken) {
+      setAuthModalOpen(true);
+      return;
+    }
+    if (urlInviteCode && !currentUser) {
       setAuthModalReason('You have been invited to join London Mapper.');
       setAuthModalOpen(true);
     }
-  }, [urlInviteCode, dataSource, currentUser]);
+  }, [urlInviteCode, urlResetToken, dataSource, currentUser]);
 
   async function handleLogout() {
     await logoutAccount().catch(() => {});
@@ -1108,7 +1119,7 @@ export default function App() {
             }
             onCreateGroup={handleCreateListingGroup}
             onDeleteGroup={handleDeleteListingGroup}
-            onOpenAdmin={currentUser.isAdmin ? () => setAdminOpen(true) : undefined}
+            onOpenAdmin={currentUser.isAdmin || currentUser.isOperator ? () => setAdminOpen(true) : undefined}
             onLogout={handleLogout}
           />
         ) : (
@@ -1157,9 +1168,10 @@ export default function App() {
         onInspectNearestStation={handleInspectNearestStationByName}
       />
 
-      {/* Admin-Only Control Panel Page */}
-      {adminOpen && currentUser?.isAdmin && (
+      {/* Admin / Operator Control Panel Page */}
+      {adminOpen && currentUser && (currentUser.isAdmin || currentUser.isOperator) && (
         <AdminPage
+          currentUser={currentUser}
           syncStatus={syncStatus}
           reachableStationCount={isochrone.reachableStations.length}
           onStartRadiusSync={handleStartRadiusSync}
@@ -1175,12 +1187,23 @@ export default function App() {
         />
       )}
 
-      {/* User Account Sign-In / Register Modal */}
+      {/* User Account Sign-In / Register / Password Reset Modal */}
       <AuthModal
         open={authModalOpen}
         initialInviteCode={urlInviteCode}
+        initialResetToken={urlResetToken}
         reason={authModalReason}
         inviteRequired={inviteRequired || Boolean(urlInviteCode)}
+        onResetComplete={() => {
+          setUrlResetToken('');
+          try {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('reset');
+            window.history.replaceState({}, '', url.toString());
+          } catch {
+            // Ignore
+          }
+        }}
         onSuccess={(user) => {
           if (urlInviteCode) {
             setUrlInviteCode('');
