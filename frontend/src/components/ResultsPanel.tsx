@@ -102,7 +102,7 @@ export function ResultsPanel({
 
   const displayed = listings.slice(0, visibleLimit);
   const remaining = listings.length - displayed.length;
-  const needsAuthForRentals = mode === 'rental' && isBackendLive && !currentUser;
+  const needsAuth = isBackendLive && !currentUser;
 
   return (
     <aside
@@ -206,18 +206,28 @@ export function ResultsPanel({
 
       {/* Scrollable Listing Cards */}
       <div className="flex-1 overflow-y-auto overscroll-contain p-2.5">
-        {needsAuthForRentals ? (
+        {needsAuth ? (
           <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-10 text-center">
             <LogIn className="h-6 w-6 text-teal-700" aria-hidden="true" />
             <p className="mt-2 text-xs font-bold text-slate-800">
-              Sign in to browse rental listings
+              {mode === 'short_stay'
+                ? 'Sign in to browse short stays'
+                : 'Sign in to browse rental listings'}
             </p>
             <p className="mt-1 text-[11px] text-slate-500">
-              Your commute map is live, and signing in unlocks SpareRoom pins, filters, and shortlists.
+              {mode === 'short_stay'
+                ? 'Your commute map is live, and signing in unlocks Airbnb, hotel pins, live rates, and saved clips.'
+                : 'Your commute map is live, and signing in unlocks SpareRoom pins, filters, and shortlists.'}
             </p>
             <button
               type="button"
-              onClick={() => onOpenAuth('Sign in to view SpareRoom rental listings.')}
+              onClick={() =>
+                onOpenAuth(
+                  mode === 'short_stay'
+                    ? 'Sign in to view short-stay listings.'
+                    : 'Sign in to view SpareRoom rental listings.'
+                )
+              }
               className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-800"
             >
               <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
