@@ -169,6 +169,20 @@ export function LondonMap({
   }, [stations, isochrone.destination]);
 
   const layers = useMemo(() => {
+    // Disable depth testing/writing on all 2D overlay layers so deck.gl renders
+    // in strict, glitch-free painter's order:
+    // 1. MapLibre basemap (below deck.gl canvas)
+    // 2. Isochrone travel-time shapes
+    // 3. Tube network (faded -> white casing -> reachable -> highlighted route -> stations -> labels)
+    // 4. Rental <Marker> pins (DOM layer above deck.gl canvas)
+    const flat2DParams = {
+      depthCompare: 'always' as const,
+      depthWriteEnabled: false,
+    };
+
+    const fadedSegments = segmentsData.filter((d) => !d.isReachable);
+    const reachableSegments = segmentsData.filter((d) => d.isReachable);
+
     return [
       new GeoJsonLayer({
         id: 'isochrone-bands',
@@ -177,6 +191,7 @@ export function LondonMap({
         stroked: true,
         filled: true,
         lineWidthMinPixels: 1,
+        parameters: flat2DParams,
         getLineColor: (f) => {
           const idx = (f.properties as { bandIndex?: number })?.bandIndex ?? 0;
           return BAND_PALETTE[idx % BAND_PALETTE.length].stroke;
@@ -188,18 +203,42 @@ export function LondonMap({
       }),
 
       new PathLayer<SegmentDatum>({
-        id: 'tube-network',
-        data: segmentsData,
+        id: 'tube-network-faded',
+        data: fadedSegments,
         pickable: false,
         widthUnits: 'pixels',
         capRounded: true,
         jointRounded: true,
+        parameters: flat2DParams,
         getPath: (d) => d.path,
-        getWidth: (d) => (d.isReachable ? 3.5 : 2),
-        getColor: (d) =>
-          d.isReachable
-            ? [d.color[0], d.color[1], d.color[2], 215]
-            : [d.color[0], d.color[1], d.color[2], 55],
+        getWidth: 2,
+        getColor: (d) => [d.color[0], d.color[1], d.color[2], 70],
+      }),
+
+      new PathLayer<SegmentDatum>({
+        id: 'tube-network-casing',
+        data: reachableSegments,
+        pickable: false,
+        widthUnits: 'pixels',
+        capRounded: true,
+        jointRounded: true,
+        parameters: flat2DParams,
+        getPath: (d) => d.path,
+        getWidth: 5.5,
+        getColor: [255, 255, 255, 200],
+      }),
+
+      new PathLayer<SegmentDatum>({
+        id: 'tube-network-reachable',
+        data: reachableSegments,
+        pickable: false,
+        widthUnits: 'pixels',
+        capRounded: true,
+        jointRounded: true,
+        parameters: flat2DParams,
+        getPath: (d) => d.path,
+        getWidth: 3.5,
+        getColor: (d) => [d.color[0], d.color[1], d.color[2], 240],
       }),
 
       new PathLayer<{ path: [[number, number], [number, number]]; color: [number, number, number] }>({
@@ -208,6 +247,8 @@ export function LondonMap({
         pickable: false,
         widthUnits: 'pixels',
         capRounded: true,
+        jointRounded: true,
+        parameters: flat2DParams,
         getPath: (d) => d.path,
         getWidth: 6.5,
         getColor: (d) => [d.color[0], d.color[1], d.color[2], 255],
@@ -219,6 +260,7 @@ export function LondonMap({
         pickable: true,
         radiusUnits: 'pixels',
         stroked: true,
+        parameters: flat2DParams,
         getPosition: (d) => [d.lon, d.lat],
         getRadius: (d) => {
           if (d.id === isochrone.destination.id) return 9;
@@ -263,6 +305,7 @@ export function LondonMap({
         id: 'station-labels',
         data: displayStations,
         pickable: false,
+        parameters: flat2DParams,
         getPosition: (d) => [d.lon, d.lat],
         getText: (d) => {
           if (d.id === isochrone.destination.id || d.id === hoveredStationId) return d.name;
@@ -316,7 +359,7 @@ export function LondonMap({
         onZoom={(e) => setZoom(e.viewState.zoom)}
       >
         <NavigationControl position="bottom-right" />
-        <DeckOverlay layers={layers} interleaved={true} />
+        <DeckOverlay layers={layers} interleaved={false} />
 
         {showListings &&
           matchedListings.map((m) => {
