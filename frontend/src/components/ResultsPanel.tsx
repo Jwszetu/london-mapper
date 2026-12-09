@@ -20,8 +20,11 @@ interface ResultsPanelProps {
   open: boolean;
   onToggleOpen: (open: boolean) => void;
   mode: ListingCategory;
-  viewportListings: MatchedListing[];
+  listings: MatchedListing[];
   inRadiusCount: number;
+  inMapViewCount: number;
+  onlyInMapView: boolean;
+  onToggleOnlyInMapView: (next: boolean) => void;
   sortBy: ListingSortOption;
   onChangeSort: (next: ListingSortOption) => void;
   showListings: boolean;
@@ -39,8 +42,11 @@ export function ResultsPanel({
   open,
   onToggleOpen,
   mode,
-  viewportListings,
+  listings,
   inRadiusCount,
+  inMapViewCount,
+  onlyInMapView,
+  onToggleOnlyInMapView,
   sortBy,
   onChangeSort,
   showListings,
@@ -59,17 +65,17 @@ export function ResultsPanel({
 
   const sortOptions = getSortOptionsForMode(mode);
 
-  // Reset incremental page count whenever viewport or sort changes
+  // Reset incremental page count whenever list or sort changes
   useEffect(() => {
     setVisibleLimit(PAGE_SIZE);
-  }, [viewportListings, sortBy]);
+  }, [listings, sortBy]);
 
   const handleSortChange = (next: ListingSortOption) => {
     onChangeSort(next);
     const descriptor = sortOptions.find((o) => o.value === next);
     if (descriptor) {
       setSortAnnouncement(
-        `Sorted by ${descriptor.label}, ${viewportListings.length} item${viewportListings.length === 1 ? '' : 's'}`
+        `Sorted by ${descriptor.label}, ${listings.length} item${listings.length === 1 ? '' : 's'}`
       );
     }
   };
@@ -87,20 +93,20 @@ export function ResultsPanel({
           <List className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
           <span>Listings</span>
           <span className="rounded-full bg-teal-50 px-1.5 py-0.25 font-mono text-[10px] font-bold tabular-nums text-teal-800">
-            {viewportListings.length}
+            {listings.length}
           </span>
         </button>
       </div>
     );
   }
 
-  const displayed = viewportListings.slice(0, visibleLimit);
-  const remaining = viewportListings.length - displayed.length;
+  const displayed = listings.slice(0, visibleLimit);
+  const remaining = listings.length - displayed.length;
   const needsAuthForRentals = mode === 'rental' && isBackendLive && !currentUser;
 
   return (
     <aside
-      aria-label="Listings in current map view"
+      aria-label={onlyInMapView ? 'Listings in current map view' : 'Listings in commute radius'}
       className="pointer-events-auto absolute bottom-0 left-0 top-0 z-20 flex w-[348px] max-w-[calc(100vw-2rem)] flex-col border-r border-slate-200 bg-white shadow-lg"
     >
       {/* Visually hidden single status announcement for dynamic sort */}
@@ -114,16 +120,16 @@ export function ResultsPanel({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <h2 className="text-xs font-extrabold tracking-tight text-slate-900">
-                {mode === 'short_stay' ? 'Short Stays in View' : 'Rentals in View'}
+                {mode === 'short_stay' ? 'Short Stays' : 'Rentals'}
               </h2>
               <span className="rounded-full bg-slate-100 px-1.5 py-0.25 font-mono text-[10px] font-bold tabular-nums text-slate-700">
-                {viewportListings.length}
+                {listings.length}
               </span>
             </div>
             <p className="mt-0.5 font-mono text-[10px] tabular-nums text-slate-500">
-              {viewportListings.length < inRadiusCount
-                ? `${inRadiusCount} total in commute radius`
-                : 'Driven by current map view'}
+              {onlyInMapView
+                ? `${inMapViewCount} in map view · ${inRadiusCount} in radius`
+                : `${inRadiusCount} in commute radius · ${inMapViewCount} on screen`}
             </p>
           </div>
 
@@ -183,6 +189,19 @@ export function ResultsPanel({
             ))}
           </select>
         </div>
+
+        {/* Map-viewport scope toggle */}
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <label className="inline-flex cursor-pointer select-none items-center gap-1.5 text-[11px] font-medium text-slate-600">
+            <input
+              type="checkbox"
+              checked={onlyInMapView}
+              onChange={(e) => onToggleOnlyInMapView(e.target.checked)}
+              className="h-3.5 w-3.5 rounded accent-teal-700"
+            />
+            <span>Only show listings in map view</span>
+          </label>
+        </div>
       </div>
 
       {/* Scrollable Listing Cards */}
@@ -205,17 +224,28 @@ export function ResultsPanel({
               Sign in
             </button>
           </div>
-        ) : viewportListings.length === 0 ? (
+        ) : listings.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-10 text-center">
             <MapPin className="h-6 w-6 text-slate-400" aria-hidden="true" />
             <p className="mt-2 text-xs font-bold text-slate-800">
-              {inRadiusCount > 0 ? 'No listings in this map view' : 'No matching listings'}
+              {onlyInMapView && inRadiusCount > 0
+                ? 'No listings in this map view'
+                : 'No matching listings'}
             </p>
             <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-              {inRadiusCount > 0
+              {onlyInMapView && inRadiusCount > 0
                 ? `Pan or zoom out — ${inRadiusCount} listing${inRadiusCount === 1 ? '' : 's'} fall inside your commute radius outside this viewport.`
                 : 'Try widening your travel-time budget or relaxing filters in the right sidebar.'}
             </p>
+            {onlyInMapView && inRadiusCount > 0 && (
+              <button
+                type="button"
+                onClick={() => onToggleOnlyInMapView(false)}
+                className="mt-3 inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                Show all {inRadiusCount} in radius
+              </button>
+            )}
           </div>
         ) : (
           <>

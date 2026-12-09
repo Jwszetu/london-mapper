@@ -111,6 +111,7 @@ export default function App() {
   const [hoveredStationId, setHoveredStationId] = useState<string | null>(null);
   const [hoveredListingId, setHoveredListingId] = useState<string | null>(null);
   const [mapBounds, setMapBounds] = useState<MapBounds | null>(null);
+  const [onlyInMapView, setOnlyInMapView] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<ListingSortOption>('band_price');
   const [leftSidebarOpen, setLeftSidebarOpen] = useState<boolean>(() => {
     try {
@@ -1015,7 +1016,7 @@ export default function App() {
     document.title = adminOpen ? 'Admin Control Panel | London Mapper' : 'London Mapper';
   }, [adminOpen]);
 
-  // Map-viewport-driven sorted results list (must stay above any early return for Rules of Hooks)
+  // Sorted results list: all listings in commute radius by default, or optionally narrowed to current map view
   const effectiveSortBy: ListingSortOption =
     mode === 'short_stay' && sortBy === 'newest'
       ? 'band_price'
@@ -1023,10 +1024,15 @@ export default function App() {
         ? 'band_price'
         : sortBy;
 
-  const viewportListings = useMemo(() => {
-    const inBounds = filterListingsInBounds(matchedListings, mapBounds);
-    return sortMatchedListings(inBounds, effectiveSortBy);
-  }, [matchedListings, mapBounds, effectiveSortBy]);
+  const inMapViewListings = useMemo(
+    () => filterListingsInBounds(matchedListings, mapBounds),
+    [matchedListings, mapBounds]
+  );
+
+  const listListings = useMemo(() => {
+    const source = onlyInMapView ? inMapViewListings : matchedListings;
+    return sortMatchedListings(source, effectiveSortBy);
+  }, [onlyInMapView, inMapViewListings, matchedListings, effectiveSortBy]);
 
   // Top-level /admin page: completely unmounts the WebGL map canvas so scrolling is 100% native
   if (adminOpen) {
@@ -1206,13 +1212,16 @@ export default function App() {
           />
         </main>
 
-        {/* Left Docked Collapsible Sidebar: Map-Viewport Results List */}
+        {/* Left Docked Collapsible Sidebar: Commute Radius / Map-View Results List */}
         <ResultsPanel
           open={leftSidebarOpen}
           onToggleOpen={handleToggleLeftSidebar}
           mode={mode}
-          viewportListings={viewportListings}
+          listings={listListings}
           inRadiusCount={matchedListings.length}
+          inMapViewCount={inMapViewListings.length}
+          onlyInMapView={onlyInMapView}
+          onToggleOnlyInMapView={setOnlyInMapView}
           sortBy={effectiveSortBy}
           onChangeSort={setSortBy}
           showListings={showListings}
