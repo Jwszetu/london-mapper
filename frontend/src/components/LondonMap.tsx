@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { LocateFixed } from 'lucide-react';
 import Map, { Marker, NavigationControl, useControl } from 'react-map-gl/maplibre';
 import type { MapRef } from 'react-map-gl/maplibre';
 import { MapboxOverlay } from '@deck.gl/mapbox';
@@ -173,6 +174,17 @@ export function LondonMap({
       essential: true,
     });
   }, [isochrone.destination.id, isochrone.destination.lon, isochrone.destination.lat]);
+
+  function handleRecenterLondon() {
+    mapRef.current?.flyTo({
+      center: [isochrone.destination.lon, isochrone.destination.lat],
+      zoom: 11.6,
+      bearing: 0,
+      pitch: 0,
+      duration: 650,
+      essential: true,
+    });
+  }
 
   const usedEdgeKeys = useMemo(() => {
     const keys = new Set<string>();
@@ -730,8 +742,8 @@ export function LondonMap({
       )}
 
       {showFreshness && (
-        <div className="pointer-events-auto absolute bottom-16 right-4 z-20 rounded-xl border border-slate-200/90 bg-white/95 px-3 py-2 text-[10px] shadow-lg backdrop-blur-md">
-          <div className="mb-1 font-bold uppercase tracking-wider text-slate-600">
+        <div className="pointer-events-auto absolute bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-xl border border-slate-200/90 bg-white/95 px-3 py-2 text-[10px] shadow-lg backdrop-blur-md">
+          <div className="mb-1 text-center font-bold uppercase tracking-wider text-slate-600">
             Scan Freshness
           </div>
           <div className="flex flex-wrap items-center gap-2.5 font-medium text-slate-700">
@@ -758,6 +770,17 @@ export function LondonMap({
           </div>
         </div>
       )}
+
+      {/* Recenter London button aligned right above the bottom-right zoom/compass controls */}
+      <button
+        type="button"
+        onClick={handleRecenterLondon}
+        title="Recenter on London"
+        aria-label="Recenter map on London"
+        className="pointer-events-auto absolute bottom-[108px] right-[10px] z-20 inline-flex h-[29px] w-[29px] items-center justify-center rounded-[4px] border border-slate-300/90 bg-white text-slate-700 shadow-sm transition hover:bg-slate-50 hover:text-teal-700 focus-visible:outline-2 focus-visible:outline-teal-700"
+      >
+        <LocateFixed className="h-4 w-4" aria-hidden="true" />
+      </button>
     </div>
   );
 }
