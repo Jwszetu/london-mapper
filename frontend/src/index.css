@@ -112,8 +112,7 @@ dialog.listing-dialog:modal {
 }
 
 dialog.listing-dialog::backdrop {
-  background-color: rgb(15 23 42 / 0.48);
-  backdrop-filter: blur(2px);
+  background-color: rgb(15 23 42 / 0.52);
   overflow: hidden;
   overscroll-behavior: contain;
 }

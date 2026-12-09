@@ -142,29 +142,36 @@ export function ListingModal({
   const [photoIdx, setPhotoIdx] = useState(0);
   const [noteDraft, setNoteDraft] = useState('');
 
-  // Open/close native modal via showModal() / close()
+  const matchedId = matched?.listing.id ?? null;
+  const matchedSource = matched?.listing.source ?? null;
+
+  // Open/close native modal via showModal() / close() — keyed on listing ID so
+  // re-renders (e.g. saving to a group or background updates) never wipe details or reset scroll.
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
-    if (matched) {
+    if (matchedId) {
       setPhotoIdx(0);
       setDetails(null);
-      setNoteDraft(matched.savedNote ?? '');
       if (!dialog.open) {
         dialog.showModal();
       }
     } else if (dialog.open) {
       dialog.close();
     }
-  }, [matched]);
+  }, [matchedId]);
+
+  useEffect(() => {
+    setNoteDraft(matched?.savedNote ?? '');
+  }, [matchedId, matched?.savedNote]);
 
   // Fetch full native photo gallery, untruncated description, and specs when opened
   useEffect(() => {
-    if (!matched || matched.listing.source === 'sample') return;
+    if (!matchedId || matchedSource === 'sample') return;
     const controller = new AbortController();
     setLoadingDetails(true);
-    fetchListingDetails(matched.listing.id, controller.signal)
+    fetchListingDetails(matchedId, controller.signal)
       .then((res) => {
         setDetails(res);
         setPhotoIdx(0);
@@ -176,7 +183,7 @@ export function ListingModal({
         if (!controller.signal.aborted) setLoadingDetails(false);
       });
     return () => controller.abort();
-  }, [matched]);
+  }, [matchedId, matchedSource]);
 
   // Listen to native close event and reset returnValue
   useEffect(() => {
@@ -269,13 +276,13 @@ export function ListingModal({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      className="listing-dialog m-auto max-h-[90vh] w-[min(94vw,42rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl"
+      className="listing-dialog m-auto max-h-[90vh] w-[min(94vw,42rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl"
       {...({ closedby: 'any' } as Record<string, string>)}
     >
       {listing && matched && (
-        <div className="flex flex-col">
-          {/* Header */}
-          <div className="flex items-start justify-between gap-3 border-b border-slate-200/80 px-5 py-4">
+        <div className="flex max-h-[90vh] flex-col">
+          {/* Pinned Header */}
+          <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200/80 bg-white px-5 py-4">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-700">
@@ -346,6 +353,8 @@ export function ListingModal({
             </form>
           </div>
 
+          {/* Dedicated Inner Scrollable Body */}
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {/* Price banner */}
           <div className="flex items-center justify-between gap-3 bg-slate-50/90 px-5 py-3">
             <div className="flex items-baseline gap-1.5">
@@ -644,9 +653,10 @@ export function ListingModal({
               </div>
             )}
           </div>
+          </div>
 
-          {/* Footer actions */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 bg-slate-50/60 px-5 py-3.5">
+          {/* Pinned Footer actions */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 bg-slate-50/90 px-5 py-3.5">
             {listing.url ? (
               <a
                 href={listing.url}
