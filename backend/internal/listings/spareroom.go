@@ -24,9 +24,11 @@ var (
 	shortDescRe    = regexp.MustCompile(`(?s)<p\s+class="listing-card__short_description"[^>]*>(.*?)</p>`)
 	cardImgRe      = regexp.MustCompile(`(?s)<img[^>]+src=['"]([^'"]*photos[^'"]*)['"]`)
 	htmlTagRe      = regexp.MustCompile(`<[^>]+>`)
-	detailLatRe     = regexp.MustCompile(`latitude:\s*"([-0-9.]+)"`)
-	detailLonRe     = regexp.MustCompile(`longitude:\s*"([-0-9.]+)"`)
-	detailBillsRe   = regexp.MustCompile(`(?is)bills\s+included|all\s+bills\s+inc|bills\s+inc[^<]{0,20}(?:yes|included)`)
+	detailLatRe      = regexp.MustCompile(`latitude:\s*"([-0-9.]+)"`)
+	detailLonRe      = regexp.MustCompile(`longitude:\s*"([-0-9.]+)"`)
+	cardBillsRe      = regexp.MustCompile(`(?i)\b(?:all\s+)?bills\s+inc(?:luded|\.?)\b`)
+	detailBillsYesRe = regexp.MustCompile(`(?is)bills\s+included\??\s*</dt>\s*<dd[^>]*>\s*yes\b`)
+	detailBillsNoRe  = regexp.MustCompile(`(?is)bills\s+included\??\s*</dt>\s*<dd[^>]*>\s*(?:no|some)\b`)
 	detailStationRe = regexp.MustCompile(`(?is)nearest\s+station[^<]*</dt>\s*<dd[^>]*>\s*([^<]+)`)
 	detailFurnishRe = regexp.MustCompile(`(?is)furnishings?</dt>\s*<dd[^>]*>\s*([^<]+)`)
 	detailEnsuiteRe = regexp.MustCompile(`(?is)en-?suite</dt>\s*<dd[^>]*>\s*yes|en-?suite\s+(?:double|room|bath)`)
@@ -485,7 +487,7 @@ func ParseSearchPageHTML(pageHTML string) []store.Listing {
 			available = "Now"
 		}
 
-		bills := detailBillsRe.MatchString(title + " " + desc)
+		bills := cardBillsRe.MatchString(title + " " + desc)
 		freeContact := strings.Contains(strings.ToLower(innerHTML), "free to contact")
 		postedBy := strings.ToLower(strings.TrimSpace(attrs["data-listing-advertiser-role"]))
 		ensuite := detailEnsuiteRe.MatchString(title + " " + desc)
@@ -515,10 +517,11 @@ func ParseSearchPageHTML(pageHTML string) []store.Listing {
 }
 
 type DetailMeta struct {
-	Lat            float64
-	Lon            float64
-	BillsIncluded  bool
-	NearestStation string
+	Lat              float64
+	Lon              float64
+	BillsIncluded    bool
+	BillsKnown       bool
+	NearestStation   string
 	Ensuite        bool
 	Furnished      string
 	LivingRoom     bool
@@ -544,10 +547,14 @@ func ParseDetailPageMeta(detailHTML string) (DetailMeta, bool) {
 		return DetailMeta{}, false
 	}
 
+	billsYes := detailBillsYesRe.MatchString(detailHTML)
+	billsNo := detailBillsNoRe.MatchString(detailHTML)
+
 	meta := DetailMeta{
 		Lat:           latVal,
 		Lon:           lonVal,
-		BillsIncluded: detailBillsRe.MatchString(detailHTML),
+		BillsIncluded: billsYes,
+		BillsKnown:    billsYes || billsNo,
 		Ensuite:       detailEnsuiteRe.MatchString(detailHTML),
 		LivingRoom:    detailLivingRe.MatchString(detailHTML),
 		Parking:       detailParkingRe.MatchString(detailHTML),
@@ -597,7 +604,9 @@ func ParseDetailPageMeta(detailHTML string) (DetailMeta, bool) {
 func ApplyDetailMeta(l *store.Listing, meta DetailMeta) {
 	l.Lat = meta.Lat
 	l.Lon = meta.Lon
-	if meta.BillsIncluded {
+	if meta.BillsKnown {
+		l.BillsIncluded = meta.BillsIncluded
+	} else if meta.BillsIncluded {
 		l.BillsIncluded = true
 	}
 	if meta.NearestStation != "" {

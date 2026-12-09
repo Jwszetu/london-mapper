@@ -33,3 +33,17 @@ func TestQuietHoursLondon(t *testing.T) {
 		}
 	}
 }
+
+func TestParseDetailBillsIncludedNoVsYes(t *testing.T) {
+	noHTML := `latitude: "51.52", longitude: "-0.08" <dt class="feature-list__key">Bills included?</dt><dd class="feature-list__value">No</dd>`
+	metaNo, ok := ParseDetailPageMeta(noHTML)
+	if !ok || !metaNo.BillsKnown || metaNo.BillsIncluded {
+		t.Fatalf("expected BillsIncluded=false for No, got %+v", metaNo)
+	}
+
+	yesHTML := `latitude: "51.52", longitude: "-0.08" <dt class="feature-list__key">Bills included?</dt><dd class="feature-list__value">Yes</dd>`
+	metaYes, ok := ParseDetailPageMeta(yesHTML)
+	if !ok || !metaYes.BillsKnown || !metaYes.BillsIncluded {
+		t.Fatalf("expected BillsIncluded=true for Yes, got %+v", metaYes)
+	}
+}

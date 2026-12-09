@@ -241,6 +241,20 @@ export function ListingModal({
             ? 'Sample Data'
             : 'Listing';
 
+  const liveBillsSpec = details?.specs
+    .find((s) => s.key.toLowerCase().includes('bills included'))
+    ?.value.trim()
+    .toLowerCase();
+  const billsState: 'yes' | 'some' | 'no' = liveBillsSpec
+    ? liveBillsSpec.startsWith('yes')
+      ? 'yes'
+      : liveBillsSpec.startsWith('some')
+        ? 'some'
+        : 'no'
+    : listing?.billsIncluded
+      ? 'yes'
+      : 'no';
+
   const photos =
     details && details.photos.length > 0
       ? details.photos
@@ -341,10 +355,14 @@ export function ListingModal({
               <span className="text-xs font-medium text-slate-500">pcm</span>
             </div>
 
-            {listing.billsIncluded ? (
+            {billsState === 'yes' ? (
               <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                 Bills included
+              </span>
+            ) : billsState === 'some' ? (
+              <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
+                Some bills included
               </span>
             ) : (
               <span className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600">
