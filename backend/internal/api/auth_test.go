@@ -228,3 +228,98 @@ func TestInviteGateAndAdminEndpoints(t *testing.T) {
 		t.Fatalf("expected 429 Too Many Requests after repeated login attempts")
 	}
 }
+
+func TestRBACAndPasswordReset(t *testing.T) {
+	handler := newTestServer(t, config.Config{
+		AdminEmails: []string{"boss@example.com"},
+	})
+
+	// Register admin + regular user
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/register", bytes.NewBufferString(`{"email":"boss@example.com","password":"password123"}`))
+	handler.ServeHTTP(rec, req)
+	adminCookies := rec.Result().Cookies()
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/register", bytes.NewBufferString(`{"email":"ops@example.com","password":"oldpassword1"}`))
+	handler.ServeHTTP(rec, req)
+	var opsReg struct {
+		User apiUser `json:"user"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &opsReg)
+	opsCookies := rec.Result().Cookies()
+
+	// Admin promotes ops@example.com to operator
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/admin/users/"+opsReg.User.ID+"/role", bytes.NewBufferString(`{"role":"operator"}`))
+	for _, c := range adminCookies {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 promoting to operator, got %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	// Operator can view /api/admin/overview and /api/listings/sync/status, but NOT DELETE /api/listings
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/admin/overview", nil)
+	for _, c := range opsCookies {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for operator /api/admin/overview, got %d", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodDelete, "/api/listings", nil)
+	for _, c := range opsCookies {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for operator DELETE /api/listings, got %d", rec.Code)
+	}
+
+	// Admin generates a one-time reset token for ops@example.com
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/admin/users/"+opsReg.User.ID+"/reset-link", nil)
+	for _, c := range adminCookies {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 generating reset link, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	var resetGen struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &resetGen)
+	if resetGen.Token == "" {
+		t.Fatalf("expected non-empty reset token")
+	}
+
+	// Reset password with one-time token
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/reset-password", bytes.NewBufferString(`{"token":"`+resetGen.Token+`","newPassword":"brandnewpassword"}`))
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 resetting password, got %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	// Reusing the one-time token must fail
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/reset-password", bytes.NewBufferString(`{"token":"`+resetGen.Token+`","newPassword":"anotherpassword"}`))
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 reusing reset token, got %d", rec.Code)
+	}
+
+	// New password works for login
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBufferString(`{"email":"ops@example.com","password":"brandnewpassword"}`))
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 logging in with new password, got %d", rec.Code)
+	}
+}

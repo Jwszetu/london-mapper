@@ -71,12 +71,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/login", s.handleAuthLogin)
 	mux.HandleFunc("POST /api/auth/logout", s.handleAuthLogout)
 	mux.HandleFunc("GET /api/auth/me", s.handleAuthMe)
+	mux.HandleFunc("POST /api/auth/forgot-password", s.handleForgotPassword)
+	mux.HandleFunc("POST /api/auth/reset-password", s.handleResetPassword)
 	mux.HandleFunc("GET /api/admin/overview", s.handleAdminOverview)
 	mux.HandleFunc("POST /api/admin/settings", s.handleAdminSettings)
 	mux.HandleFunc("GET /api/admin/invites", s.handleListInvites)
 	mux.HandleFunc("POST /api/admin/invites", s.handleCreateInvite)
 	mux.HandleFunc("POST /api/admin/invites/{code}/revoke", s.handleRevokeInvite)
 	mux.HandleFunc("DELETE /api/admin/invites/{code}", s.handleDeleteInvite)
+	mux.HandleFunc("POST /api/admin/users/{id}/role", s.handleUpdateUserRole)
+	mux.HandleFunc("POST /api/admin/users/{id}/reset-link", s.handleAdminGenerateResetLink)
 	mux.HandleFunc("GET /api/user/filters/active", s.handleGetActiveFilter)
 	mux.HandleFunc("PUT /api/user/filters/active", s.handleSaveActiveFilter)
 	mux.HandleFunc("GET /api/user/filters", s.handleListSavedFilters)
@@ -502,7 +506,7 @@ func (s *Server) handleJourney(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r); !ok {
+	if _, ok := s.requireOperator(w, r); !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
@@ -737,7 +741,7 @@ func (s *Server) handleUnsaveListing(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleStartLondonSync(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r); !ok {
+	if _, ok := s.requireOperator(w, r); !ok {
 		return
 	}
 	var body struct {
@@ -759,7 +763,7 @@ func (s *Server) handleStartLondonSync(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleStartRadiusSync(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r); !ok {
+	if _, ok := s.requireOperator(w, r); !ok {
 		return
 	}
 	var body struct {
@@ -783,14 +787,14 @@ func (s *Server) handleStartRadiusSync(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSyncStatus(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r); !ok {
+	if _, ok := s.requireOperator(w, r); !ok {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.syncManager.Status())
 }
 
 func (s *Server) handleStopSync(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r); !ok {
+	if _, ok := s.requireOperator(w, r); !ok {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.syncManager.Stop())
@@ -807,7 +811,7 @@ type scrapeSpareRoomPayload struct {
 }
 
 func (s *Server) handleScrapeSpareRoom(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r); !ok {
+	if _, ok := s.requireOperator(w, r); !ok {
 		return
 	}
 	var body scrapeSpareRoomPayload

@@ -4,7 +4,9 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -14,23 +16,38 @@ import (
 const (
 	sessionCookieName = "lm_session"
 	sessionTTL        = 30 * 24 * time.Hour
+	resetTokenTTL     = 30 * time.Minute
 )
 
 type apiUser struct {
-	ID          string `json:"id"`
-	Email       string `json:"email"`
-	DisplayName string `json:"displayName"`
-	CreatedAt   string `json:"createdAt"`
-	IsAdmin     bool   `json:"isAdmin"`
+	ID               string `json:"id"`
+	Email            string `json:"email"`
+	DisplayName      string `json:"displayName"`
+	Role             string `json:"role"`
+	CreatedAt        string `json:"createdAt"`
+	IsAdmin          bool   `json:"isAdmin"`
+	IsOperator       bool   `json:"isOperator"`
+	IsBootstrapAdmin bool   `json:"isBootstrapAdmin,omitempty"`
+}
+
+func (s *Server) effectiveRole(u store.User) string {
+	if s.cfg.IsAdmin(u.Email) {
+		return "admin"
+	}
+	return store.NormalizeRole(u.Role)
 }
 
 func (s *Server) toAPIUser(u store.User) apiUser {
+	role := s.effectiveRole(u)
 	return apiUser{
-		ID:          u.ID,
-		Email:       u.Email,
-		DisplayName: u.DisplayName,
-		CreatedAt:   u.CreatedAt,
-		IsAdmin:     s.cfg.IsAdmin(u.Email),
+		ID:               u.ID,
+		Email:            u.Email,
+		DisplayName:      u.DisplayName,
+		Role:             role,
+		CreatedAt:        u.CreatedAt,
+		IsAdmin:          role == "admin",
+		IsOperator:       role == "admin" || role == "operator",
+		IsBootstrapAdmin: s.cfg.IsAdmin(u.Email),
 	}
 }
 
@@ -60,8 +77,21 @@ func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request) (store.Use
 	if !ok {
 		return store.User{}, false
 	}
-	if !s.cfg.IsAdmin(u.Email) {
+	if s.effectiveRole(u) != "admin" {
 		writeError(w, http.StatusForbidden, "admin access required")
+		return store.User{}, false
+	}
+	return u, true
+}
+
+func (s *Server) requireOperator(w http.ResponseWriter, r *http.Request) (store.User, bool) {
+	u, ok := s.requireUser(w, r)
+	if !ok {
+		return store.User{}, false
+	}
+	role := s.effectiveRole(u)
+	if role != "admin" && role != "operator" {
+		writeError(w, http.StatusForbidden, "operator or admin access required")
 		return store.User{}, false
 	}
 	return u, true
@@ -105,15 +135,18 @@ func (s *Server) handleAuthRegister(w http.ResponseWriter, r *http.Request) {
 	}
 
 	usedDBInvite := false
+	grantedRole := "user"
 	providedCode := strings.TrimSpace(body.InviteCode)
 	if s.isInviteRequired() {
 		matchesStatic := s.cfg.InviteCode != "" &&
 			subtle.ConstantTimeCompare([]byte(providedCode), []byte(s.cfg.InviteCode)) == 1
 		if !matchesStatic {
-			if err := s.store.ValidateInviteCode(providedCode); err != nil {
+			roleFromInvite, err := s.store.ValidateInviteCode(providedCode)
+			if err != nil {
 				writeError(w, http.StatusForbidden, "invalid, expired, or exhausted invite code")
 				return
 			}
+			grantedRole = roleFromInvite
 			usedDBInvite = true
 		}
 	}
@@ -130,6 +163,11 @@ func (s *Server) handleAuthRegister(w http.ResponseWriter, r *http.Request) {
 
 	if usedDBInvite {
 		_ = s.store.ConsumeInviteCode(providedCode)
+		if grantedRole != "user" {
+			if err := s.store.UpdateUserRole(user.ID, grantedRole); err == nil {
+				user.Role = grantedRole
+			}
+		}
 	}
 
 	token, expires, err := s.store.CreateSession(user.ID, sessionTTL)
@@ -184,13 +222,79 @@ func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"user":           nil,
 			"inviteRequired": s.isInviteRequired(),
+			"smtpConfigured": s.cfg.SMTPConfigured(),
 		})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"user":           s.toAPIUser(u),
 		"inviteRequired": s.isInviteRequired(),
+		"smtpConfigured": s.cfg.SMTPConfigured(),
 	})
+}
+
+func (s *Server) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Email string `json:"email"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	email := strings.TrimSpace(body.Email)
+	if email == "" || !strings.Contains(email, "@") {
+		writeError(w, http.StatusBadRequest, "valid email is required")
+		return
+	}
+
+	if !s.cfg.SMTPConfigured() {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":             true,
+			"smtpConfigured": false,
+			"message":        "Email delivery is not configured on this server. Ask an admin to generate a one-time reset link for your account.",
+		})
+		return
+	}
+
+	// Always return a generic 200 response so attackers cannot enumerate registered emails.
+	if u, found, err := s.store.GetUserByEmail(email); err == nil && found {
+		if token, _, err := s.store.CreatePasswordResetToken(u.ID, resetTokenTTL); err == nil {
+			resetURL := s.publicBaseURL(r) + "/?reset=" + url.QueryEscape(token)
+			go func(to, name, link string) {
+				if sendErr := s.sendPasswordResetEmail(to, name, link); sendErr != nil {
+					log.Printf("password reset email error for %s: %v", to, sendErr)
+				}
+			}(u.Email, u.DisplayName, resetURL)
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"smtpConfigured": true,
+		"message":        "If an account exists for that email, a one-time reset link has been sent (valid for 30 minutes).",
+	})
+}
+
+func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Token       string `json:"token"`
+		NewPassword string `json:"newPassword"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	err := s.store.ResetPasswordWithToken(body.Token, body.NewPassword)
+	if errors.Is(err, store.ErrResetTokenInvalid) {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	clearSessionCookie(w)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleGetActiveFilter(w http.ResponseWriter, r *http.Request) {

@@ -20,6 +20,16 @@ type Config struct {
 	AdminEmails             []string
 	InviteCode              string
 	AllowedOrigins          []string
+	SMTPHost                string
+	SMTPPort                string
+	SMTPUser                string
+	SMTPPass                string
+	SMTPFrom                string
+	AppBaseURL              string
+}
+
+func (c Config) SMTPConfigured() bool {
+	return c.SMTPHost != "" && c.SMTPUser != "" && c.SMTPPass != ""
 }
 
 func (c Config) IsAdmin(email string) bool {
@@ -94,6 +104,12 @@ func Load() Config {
 		AdminEmails:             adminEmails,
 		InviteCode:              strings.TrimSpace(os.Getenv("INVITE_CODE")),
 		AllowedOrigins:          allowedOrigins,
+		SMTPHost:                strings.TrimSpace(os.Getenv("SMTP_HOST")),
+		SMTPPort:                getEnv("SMTP_PORT", "587"),
+		SMTPUser:                strings.TrimSpace(os.Getenv("SMTP_USER")),
+		SMTPPass:                strings.TrimSpace(os.Getenv("SMTP_PASS")),
+		SMTPFrom:                strings.TrimSpace(os.Getenv("SMTP_FROM")),
+		AppBaseURL:              strings.TrimRight(strings.TrimSpace(os.Getenv("APP_BASE_URL")), "/"),
 	}
 }
 

@@ -25,6 +25,7 @@ type User struct {
 	ID          string `json:"id"`
 	Email       string `json:"email"`
 	DisplayName string `json:"displayName"`
+	Role        string `json:"role"`
 	CreatedAt   string `json:"createdAt"`
 }
 
@@ -92,6 +93,7 @@ func (s *Store) CreateUser(email, password, displayName string) (User, error) {
 		ID:          uuid.NewString(),
 		Email:       normEmail,
 		DisplayName: name,
+		Role:        "user",
 		CreatedAt:   now,
 	}
 
@@ -149,10 +151,10 @@ func (s *Store) AuthenticateUser(email, password string) (User, error) {
 	var u User
 	var hash string
 	err := s.db.QueryRow(`
-SELECT id, email, display_name, password_hash, created_at
+SELECT id, email, display_name, COALESCE(NULLIF(role, ''), 'user'), password_hash, created_at
 FROM users
 WHERE email = ?
-`, normEmail).Scan(&u.ID, &u.Email, &u.DisplayName, &hash, &u.CreatedAt)
+`, normEmail).Scan(&u.ID, &u.Email, &u.DisplayName, &u.Role, &hash, &u.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrInvalidCredentials
 	}
@@ -193,11 +195,11 @@ func (s *Store) GetUserBySessionToken(token string) (User, bool, error) {
 	var u User
 	var expiresRaw string
 	err := s.db.QueryRow(`
-SELECT u.id, u.email, u.display_name, u.created_at, s.expires_at
+SELECT u.id, u.email, u.display_name, COALESCE(NULLIF(u.role, ''), 'user'), u.created_at, s.expires_at
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = ?
-`, hashSessionToken(token)).Scan(&u.ID, &u.Email, &u.DisplayName, &u.CreatedAt, &expiresRaw)
+`, hashSessionToken(token)).Scan(&u.ID, &u.Email, &u.DisplayName, &u.Role, &u.CreatedAt, &expiresRaw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, false, nil
 	}

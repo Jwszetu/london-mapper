@@ -102,7 +102,7 @@ func withSecurityMiddleware(next http.Handler, allowedOrigins []string) http.Han
 
 		// Per-IP rate limiting on auth & external proxy endpoints
 		path := r.URL.Path
-		if (path == "/api/auth/login" || path == "/api/auth/register") && r.Method == http.MethodPost {
+		if (path == "/api/auth/login" || path == "/api/auth/register" || path == "/api/auth/forgot-password" || path == "/api/auth/reset-password") && r.Method == http.MethodPost {
 			if !authLimiter.Allow(clientIP(r)) {
 				w.Header().Set("Retry-After", "60")
 				writeError(w, http.StatusTooManyRequests, "too many authentication attempts; please wait a minute")
