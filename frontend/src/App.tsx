@@ -1015,6 +1015,19 @@ export default function App() {
     document.title = adminOpen ? 'Admin Control Panel | London Mapper' : 'London Mapper';
   }, [adminOpen]);
 
+  // Map-viewport-driven sorted results list (must stay above any early return for Rules of Hooks)
+  const effectiveSortBy: ListingSortOption =
+    mode === 'short_stay' && sortBy === 'newest'
+      ? 'band_price'
+      : mode === 'rental' && sortBy === 'rating_desc'
+        ? 'band_price'
+        : sortBy;
+
+  const viewportListings = useMemo(() => {
+    const inBounds = filterListingsInBounds(matchedListings, mapBounds);
+    return sortMatchedListings(inBounds, effectiveSortBy);
+  }, [matchedListings, mapBounds, effectiveSortBy]);
+
   // Top-level /admin page: completely unmounts the WebGL map canvas so scrolling is 100% native
   if (adminOpen) {
     if (currentUser && (currentUser.isAdmin || currentUser.isOperator)) {
@@ -1065,19 +1078,6 @@ export default function App() {
       </div>
     );
   }
-
-  // Map-viewport-driven sorted results list (map = top-level citizen)
-  const effectiveSortBy: ListingSortOption =
-    mode === 'short_stay' && sortBy === 'newest'
-      ? 'band_price'
-      : mode === 'rental' && sortBy === 'rating_desc'
-        ? 'band_price'
-        : sortBy;
-
-  const viewportListings = useMemo(() => {
-    const inBounds = filterListingsInBounds(matchedListings, mapBounds);
-    return sortMatchedListings(inBounds, effectiveSortBy);
-  }, [matchedListings, mapBounds, effectiveSortBy]);
 
   const activeRightFilterCount =
     mode === 'rental'
