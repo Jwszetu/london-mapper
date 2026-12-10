@@ -39,7 +39,8 @@ export const MAP_PIN_LIMIT_OPTIONS: { value: MapPinLimit; label: string }[] = [
 ];
 
 export const DEFAULT_MAP_PIN_LIMIT: MapPinLimit = 200;
-export const MIN_CLUSTER_POINTS = 2;
+/** Hard product invariant: never render a cluster badge for fewer than 10 listings. */
+export const MIN_CLUSTER_POINTS = 10;
 export const SUPERCLUSTER_MAX_ZOOM = 15;
 const SUPERCLUSTER_RADIUS = 64;
 
@@ -195,8 +196,8 @@ function clusterBadgePosition(
 /**
  * Pure progressive Supercluster layout (Roundel & Rail):
  * - Clusters the full matched set, so a badge's count only stays or falls as you zoom in.
- * - Any nearby listings form one badge. Individual pins appear only once they fall
- *   outside the cluster radius, which is what stops a halo of overlapping pills.
+ * - Clusters only form for `MIN_CLUSTER_POINTS` (10+) listings; pockets under 10 stay
+ *   as individual price pills.
  * - The pin cap limits unclustered pills only. It never rebuilds the cluster index.
  */
 export function computeMapMarkers(
@@ -244,6 +245,19 @@ export function computeMapMarkers(
       | LeafPointProps;
 
     if ('cluster' in props && props.cluster) {
+      if (props.point_count < MIN_CLUSTER_POINTS) {
+        const leaves = supercluster.index.getLeaves(props.cluster_id, MIN_CLUSTER_POINTS);
+        for (const leafFeature of leaves) {
+          const leafProps = leafFeature.properties as LeafPointProps;
+          const leaf = supercluster.byId.get(leafProps.listingId);
+          if (leaf && !seenPillIds.has(leaf.listing.id)) {
+            seenPillIds.add(leaf.listing.id);
+            pills.push(leaf);
+          }
+        }
+        continue;
+      }
+
       let expansionZoom = Math.min(SUPERCLUSTER_MAX_ZOOM, Math.floor(zoom) + 2);
       try {
         expansionZoom = Math.min(

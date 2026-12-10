@@ -72,7 +72,7 @@ Isochrone rings use a calibrated, non-additive 8-step ramp tuned to stay distinc
 
 ### Map Marker Behaviour
 
-- **Clusters:** Pure circular `bg-accent` (`#003688`) badges with a crisp `2px` white border (`h-8` / `h-9` / `h-10` by count). Nearby listings stay in one badge until zoom pulls them apart, and a badge's count never grows as you zoom in. Shows the count in tabular numerals and a rose dot if any listing inside is saved.
+- **Clusters:** Pure circular `bg-accent` (`#003688`) badges with a crisp `2px` white border (`h-8` / `h-9` / `h-10` by count), **only formed for 10+ listings** (pockets under 10 always split into individual price pins). The full matched set is clustered, so a badge's count never grows as you zoom in. Shows the count in tabular numerals and a rose dot if any listing inside is saved.
 - **Resting price pins:** Stadium pills (`rounded-pin`) on optical white (`bg-surface`) with a commute-band color dot, tabular price, optional `↓` price-drop mark, and a `2px` inset `signal-new` border for new listings (no `New` text chip on the resting pin).
 - **Pointed pin:** Hover and list preview draw a ring on the resting pill and leave its size unchanged, so neighbouring pins stay clickable. The ring uses the saved-group color, or Underground Blue when the listing is unsaved. The listing open in the modal keeps a slightly heavier ring. Keyboard focus uses a separate accent outline. Press scales the pill down slightly, and that motion is skipped under `prefers-reduced-motion`. Click opens the listing modal.
 
