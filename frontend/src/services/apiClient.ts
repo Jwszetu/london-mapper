@@ -192,6 +192,7 @@ export interface Listing {
   minNights?: number;
   ownerUserId?: string;
   attributesJson?: string;
+  qualityScore?: number;
   createdAt?: string;
 }
 

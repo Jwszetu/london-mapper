@@ -73,6 +73,7 @@ type Listing struct {
 	MinNights       int     `json:"minNights,omitempty"`
 	OwnerUserID     string  `json:"ownerUserId,omitempty"`
 	AttributesJSON  string  `json:"attributesJson,omitempty"`
+	QualityScore    float64 `json:"qualityScore,omitempty"`
 	CreatedAt       string  `json:"createdAt"`
 }
 
@@ -340,6 +341,7 @@ CREATE INDEX IF NOT EXISTS idx_user_saved_listings_group ON user_saved_listings(
 		`ALTER TABLE listings ADD COLUMN min_nights INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE listings ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE listings ADD COLUMN attributes_json TEXT NOT NULL DEFAULT '{}'`,
+		`ALTER TABLE listings ADD COLUMN quality_score REAL NOT NULL DEFAULT 0`,
 	}
 	for _, stmt := range alterCols {
 		_, _ = s.db.Exec(stmt)
@@ -350,6 +352,13 @@ CREATE INDEX IF NOT EXISTS idx_user_saved_listings_group ON user_saved_listings(
 	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_listings_cat_src_status ON listings(category, source, status)`)
 	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_listings_owner ON listings(owner_user_id)`)
 	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_listings_lat_lon ON listings(lat, lon)`)
+	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_listings_cat_src_quality ON listings(category, source, quality_score DESC)`)
+	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_listings_cat_bbox_quality ON listings(category, status, lat, lon, quality_score DESC)`)
+
+	// Backfill precomputed quality_score for any existing rows (idempotent; runs once per row)
+	if err := s.backfillQualityScores(); err != nil {
+		return fmt.Errorf("backfill quality_score: %w", err)
+	}
 
 	// Seed default listing groups if none exist yet
 	var groupCount int
@@ -550,7 +559,7 @@ ensuite, furnished, living_room, parking, pets_allowed, smoking_ok,
 short_lets, free_to_contact, posted_by, share_type, gender_pref,
 rooms_in_property, num_flatmates,
 rating, review_count, star_rating, min_nights, owner_user_id, attributes_json,
-created_at`
+quality_score, created_at`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -569,7 +578,7 @@ func scanListing(sc rowScanner) (Listing, error) {
 		&shortLets, &freeContact, &it.PostedBy, &it.ShareType, &it.GenderPref,
 		&it.RoomsInProperty, &it.NumFlatmates,
 		&it.Rating, &it.ReviewCount, &it.StarRating, &it.MinNights, &it.OwnerUserID, &it.AttributesJSON,
-		&it.CreatedAt,
+		&it.QualityScore, &it.CreatedAt,
 	); err != nil {
 		return Listing{}, err
 	}
@@ -689,9 +698,9 @@ func (s *Store) QueryListings(q ListingQuery) ([]Listing, error) {
 	}
 
 	if category == "short_stay" {
-		query += ` ORDER BY CASE WHEN price_amount > 0 THEN 0 ELSE 1 END ASC, review_count DESC, rating DESC, price_amount DESC, id ASC`
+		query += ` ORDER BY quality_score DESC, review_count DESC, rating DESC, id ASC`
 	} else {
-		query += ` ORDER BY price_amount ASC, id ASC`
+		query += ` ORDER BY quality_score DESC, price_amount ASC, id ASC`
 	}
 
 	if q.Limit > 0 {
@@ -739,8 +748,8 @@ INSERT INTO listings (
 	short_lets, free_to_contact, posted_by, share_type, gender_pref,
 	rooms_in_property, num_flatmates,
 	rating, review_count, star_rating, min_nights, owner_user_id, attributes_json,
-	created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	quality_score, created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
 	source = excluded.source,
 	category = excluded.category,
@@ -786,14 +795,16 @@ ON CONFLICT(id) DO UPDATE SET
 	star_rating = CASE WHEN excluded.star_rating > 0 THEN excluded.star_rating ELSE listings.star_rating END,
 	min_nights = CASE WHEN excluded.min_nights > 0 THEN excluded.min_nights ELSE listings.min_nights END,
 	owner_user_id = CASE WHEN excluded.owner_user_id != '' THEN excluded.owner_user_id ELSE listings.owner_user_id END,
-	attributes_json = CASE WHEN excluded.attributes_json != '' AND excluded.attributes_json != '{}' THEN excluded.attributes_json ELSE listings.attributes_json END
+	attributes_json = CASE WHEN excluded.attributes_json != '' AND excluded.attributes_json != '{}' THEN excluded.attributes_json ELSE listings.attributes_json END,
+	quality_score = excluded.quality_score
 `)
 	if err != nil {
 		return 0, err
 	}
 	defer stmt.Close()
 
-	now := time.Now().UTC().Format(time.RFC3339)
+	nowTime := time.Now().UTC()
+	now := nowTime.Format(time.RFC3339)
 	count := 0
 	for _, it := range listings {
 		created := it.CreatedAt
@@ -840,6 +851,15 @@ ON CONFLICT(id) DO UPDATE SET
 		if attrs == "" {
 			attrs = "{}"
 		}
+		normalized := it
+		normalized.Category = category
+		normalized.PriceAmount = priceAmount
+		normalized.PricePCM = pricePCM
+		normalized.PriceUnit = priceUnit
+		normalized.FirstSeenAt = firstSeen
+		normalized.AttributesJSON = attrs
+		qScore := computeStaticQualityScoreAt(normalized, nowTime)
+
 		if _, err := stmt.Exec(
 			it.ID, it.Source, category, it.StayType, it.Title, it.Description,
 			pricePCM, it.PrevPricePCM, priceAmount, priceUnit, currency,
@@ -851,7 +871,7 @@ ON CONFLICT(id) DO UPDATE SET
 			boolToInt(it.FreeToContact), it.PostedBy, it.ShareType, it.GenderPref,
 			it.RoomsInProperty, it.NumFlatmates,
 			it.Rating, it.ReviewCount, it.StarRating, it.MinNights, it.OwnerUserID, attrs,
-			created,
+			qScore, created,
 		); err != nil {
 			return count, err
 		}
@@ -861,6 +881,54 @@ ON CONFLICT(id) DO UPDATE SET
 		return 0, err
 	}
 	return count, nil
+}
+
+func (s *Store) backfillQualityScores() error {
+	var pending int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM listings WHERE quality_score <= 0`).Scan(&pending); err != nil || pending == 0 {
+		return err
+	}
+	rows, err := s.db.Query(`SELECT ` + listingSelectCols + ` FROM listings WHERE quality_score <= 0`)
+	if err != nil {
+		return err
+	}
+	items := make([]Listing, 0, pending)
+	for rows.Next() {
+		it, err := scanListing(rows)
+		if err != nil {
+			rows.Close()
+			return err
+		}
+		items = append(items, it)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		return nil
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	stmt, err := tx.Prepare(`UPDATE listings SET quality_score = ? WHERE id = ?`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+
+	nowTime := time.Now().UTC()
+	for _, it := range items {
+		qScore := computeStaticQualityScoreAt(it, nowTime)
+		if _, err := stmt.Exec(qScore, it.ID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // TouchListingsSeen marks already-cached listing IDs as still active and updates

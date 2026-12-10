@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { bbox as turfBbox } from '@turf/turf';
 import {
   LINE_BY_ID as DUMMY_LINE_BY_ID,
   NETWORK_SEGMENTS as DUMMY_SEGMENTS,
@@ -112,7 +113,7 @@ export default function App() {
   const [hoveredListingId, setHoveredListingId] = useState<string | null>(null);
   const [mapBounds, setMapBounds] = useState<MapBounds | null>(null);
   const [onlyInMapView, setOnlyInMapView] = useState<boolean>(false);
-  const [sortBy, setSortBy] = useState<ListingSortOption>('band_price');
+  const [sortBy, setSortBy] = useState<ListingSortOption>('best_match');
   const [leftSidebarOpen, setLeftSidebarOpen] = useState<boolean>(() => {
     try {
       const saved = window.localStorage.getItem('london-mapper:left-sidebar-open');
@@ -256,19 +257,30 @@ export default function App() {
   );
 
   const fetchAllStayListings = useCallback(
-    async (signal?: AbortSignal, minGuests?: number): Promise<Listing[]> => {
+    async (
+      signal?: AbortSignal,
+      minGuests?: number,
+      bbox?: [number, number, number, number]
+    ): Promise<Listing[]> => {
       const [airbnb, hotels, clips] = await Promise.all([
         fetchListings(
           {
             category: 'short_stay',
             sources: ['inside_airbnb'],
             minGuests: minGuests && minGuests > 1 ? minGuests : undefined,
+            bbox,
             limit: 1500,
           },
           signal
         ).catch(() => []),
         fetchListings(
-          { category: 'short_stay', sources: ['nuitee'], includeUnpriced: true, limit: 1500 },
+          {
+            category: 'short_stay',
+            sources: ['nuitee'],
+            includeUnpriced: true,
+            bbox,
+            limit: 1500,
+          },
           signal
         ).catch(() => []),
         fetchListings(
@@ -466,19 +478,60 @@ export default function App() {
     setLiveRatesError(null);
   }, [stayFilters.checkIn, stayFilters.checkOut, stayFilters.guests]);
 
-  // Re-fetch short stays when guest count changes so Airbnb accommodates>=guests queries the full DB
+  // Bounding box of the active commute isochrone (slightly padded) for bbox-scoped SQLite candidate retrieval
+  const isochroneBBox = useMemo<[number, number, number, number] | null>(() => {
+    if (isochrone.isochroneBands.features.length === 0) return null;
+    try {
+      const [minX, minY, maxX, maxY] = turfBbox(isochrone.isochroneBands);
+      if (
+        !Number.isFinite(minX) ||
+        !Number.isFinite(minY) ||
+        !Number.isFinite(maxX) ||
+        !Number.isFinite(maxY)
+      ) {
+        return null;
+      }
+      const pad = 0.003;
+      return [
+        Math.round((minX - pad) * 1000) / 1000,
+        Math.round((minY - pad) * 1000) / 1000,
+        Math.round((maxX + pad) * 1000) / 1000,
+        Math.round((maxY + pad) * 1000) / 1000,
+      ];
+    } catch {
+      return null;
+    }
+  }, [isochrone.isochroneBands]);
+
+  const isochroneBBoxKey = isochroneBBox ? isochroneBBox.join(',') : '';
+
+  // Re-fetch short stays scoped to the active commute isochrone bbox + guest count
+  // so SQLite top-K (ordered by quality_score) returns the best candidates inside the reachable area.
   useEffect(() => {
-    if (!currentUser || dataSource === 'dummy' || mode !== 'short_stay') return;
+    if (!currentUser || dataSource === 'dummy' || mode !== 'short_stay' || isPlaying) return;
     const controller = new AbortController();
-    fetchAllStayListings(controller.signal, stayFilters.guests)
-      .then((loaded) => {
-        if (!controller.signal.aborted) {
-          setStayListings(loaded);
-        }
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, [currentUser, dataSource, mode, stayFilters.guests, fetchAllStayListings]);
+    const timer = window.setTimeout(() => {
+      fetchAllStayListings(controller.signal, stayFilters.guests, isochroneBBox ?? undefined)
+        .then((loaded) => {
+          if (!controller.signal.aborted) {
+            setStayListings(loaded);
+          }
+        })
+        .catch(() => {});
+    }, 220);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    currentUser,
+    dataSource,
+    mode,
+    isPlaying,
+    stayFilters.guests,
+    isochroneBBoxKey,
+    fetchAllStayListings,
+  ]);
 
   const effectiveStayListings = useMemo(() => {
     const keys = Object.keys(liveRatesById);
@@ -1057,20 +1110,29 @@ export default function App() {
   // Sorted results list: all listings in commute radius by default, or optionally narrowed to current map view
   const effectiveSortBy: ListingSortOption =
     mode === 'short_stay' && sortBy === 'newest'
-      ? 'band_price'
+      ? 'best_match'
       : mode === 'rental' && sortBy === 'rating_desc'
-        ? 'band_price'
+        ? 'best_match'
         : sortBy;
 
-  const inMapViewListings = useMemo(
-    () => filterListingsInBounds(matchedListings, mapBounds),
-    [matchedListings, mapBounds]
+  const rankedMatchedListings = useMemo(
+    () =>
+      sortMatchedListings(matchedListings, effectiveSortBy, {
+        mode,
+        guests: stayFilters.guests,
+      }),
+    [matchedListings, effectiveSortBy, mode, stayFilters.guests]
   );
 
-  const listListings = useMemo(() => {
-    const source = onlyInMapView ? inMapViewListings : matchedListings;
-    return sortMatchedListings(source, effectiveSortBy);
-  }, [onlyInMapView, inMapViewListings, matchedListings, effectiveSortBy]);
+  const inMapViewListings = useMemo(
+    () => filterListingsInBounds(rankedMatchedListings, mapBounds),
+    [rankedMatchedListings, mapBounds]
+  );
+
+  const listListings = useMemo(
+    () => (onlyInMapView ? inMapViewListings : rankedMatchedListings),
+    [onlyInMapView, inMapViewListings, rankedMatchedListings]
+  );
 
   // Top-level /admin page: completely unmounts the WebGL map canvas so scrolling is 100% native
   if (adminOpen) {
@@ -1087,7 +1149,7 @@ export default function App() {
             fetchListings(Boolean(spareRoomFilters.includeGone))
               .then(setListings)
               .catch(() => {});
-            fetchAllStayListings()
+            fetchAllStayListings(undefined, stayFilters.guests, isochroneBBox ?? undefined)
               .then(setStayListings)
               .catch(() => {});
             fetchProvidersStatus().then(setProviderStatus).catch(() => {});
@@ -1139,7 +1201,9 @@ export default function App() {
           currentUser ? listings.length : (providerStatus?.countsByCategory?.rental ?? 0)
         }
         stayCount={
-          currentUser ? stayListings.length : (providerStatus?.countsByCategory?.short_stay ?? 0)
+          (providerStatus?.countsByCategory?.short_stay ?? 0) > 0
+            ? providerStatus!.countsByCategory.short_stay
+            : stayListings.length
         }
         onChangeMode={handleChangeMode}
         stations={stations}
@@ -1233,7 +1297,7 @@ export default function App() {
             lineById={lineById}
             isochrone={isochrone}
             visibleBands={visibleBands}
-            matchedListings={matchedListings}
+            matchedListings={rankedMatchedListings}
             showListings={showListings}
             showFreshness={mode === 'rental' && showFreshness}
             freshnessPostcodes={freshnessPostcodes}
