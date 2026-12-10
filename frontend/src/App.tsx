@@ -1331,6 +1331,7 @@ export default function App() {
             hoveredListingId={hoveredListingId}
             hoveredStationId={hoveredStationId}
             inspectedStationId={inspectedStationId}
+            leftOffsetPx={leftSidebarOpen ? 348 : 0}
             rightOffsetPx={rightOffsetPx}
             onHoverStation={setHoveredStationId}
             onInspectStation={(st) => runStationDrilldown(st.id)}

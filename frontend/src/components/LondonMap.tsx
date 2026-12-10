@@ -12,18 +12,13 @@ import type { MatchedListing } from '../utils/listingFilter';
 import { getListingPrice } from '../utils/listingFilter';
 import type { MapBounds } from '../utils/listingSort';
 import {
-  buildPostcodeIndex,
-  CLUSTER_MAX_ZOOM,
+  buildSuperclusterIndex,
   CLUSTER_TRIGGER_COUNT,
-  clusterListingsForMap,
+  computeMapMarkers,
   DEFAULT_MAP_PIN_LIMIT,
+  SUPERCLUSTER_MAX_ZOOM,
 } from '../utils/mapCluster';
-import type {
-  MapCluster,
-  MapPinLimit,
-  PostcodeGeoJSON,
-  PostcodePolygonProps,
-} from '../utils/mapCluster';
+import type { MapCluster, MapPinLimit } from '../utils/mapCluster';
 import type { PostcodeFreshness } from '../services/apiClient';
 import type {
   IsochroneBandProperties,
@@ -50,6 +45,7 @@ interface LondonMapProps {
   hoveredListingId?: string | null;
   hoveredStationId: string | null;
   inspectedStationId: string | null;
+  leftOffsetPx?: number;
   rightOffsetPx?: number;
   onHoverStation: (stationId: string | null) => void;
   onInspectStation: (station: Station) => void;
@@ -57,6 +53,14 @@ interface LondonMapProps {
   onHoverListing?: (listingId: string | null) => void;
   onBoundsChange?: (bounds: MapBounds) => void;
 }
+
+interface PostcodePolygonProps {
+  postcode: string;
+  lon: number;
+  lat: number;
+}
+
+type PostcodeGeoJSON = FeatureCollection<Polygon | MultiPolygon, PostcodePolygonProps>;
 
 let cachedPostcodeGeoJSON: PostcodeGeoJSON | null = null;
 
@@ -115,6 +119,7 @@ export function LondonMap({
   hoveredListingId: externalHoveredListingId = null,
   hoveredStationId,
   inspectedStationId,
+  leftOffsetPx = 0,
   rightOffsetPx = 0,
   onHoverStation,
   onInspectStation,
@@ -127,9 +132,33 @@ export function LondonMap({
   const [viewportBounds, setViewportBounds] = useState<MapBounds | null>(null);
   const [pinHoveredListingId, setPinHoveredListingId] = useState<string | null>(null);
   const [hoveredClusterId, setHoveredClusterId] = useState<string | null>(null);
+  const [dotHoverInfo, setDotHoverInfo] = useState<{
+    x: number;
+    y: number;
+    matched: MatchedListing;
+  } | null>(null);
 
   const emitBounds = () => {
-    const b = mapRef.current?.getBounds();
+    const map = mapRef.current;
+    if (!map) return;
+    const canvas = map.getCanvas?.();
+    const rect = canvas?.getBoundingClientRect();
+    if (rect && rect.width > 0 && rect.height > 0) {
+      const leftPx = Math.min(Math.max(0, leftOffsetPx), rect.width - 2);
+      const rightPx = Math.max(leftPx + 1, rect.width - Math.max(0, rightOffsetPx));
+      const sw = map.unproject([leftPx, rect.height]);
+      const ne = map.unproject([rightPx, 0]);
+      const next: MapBounds = {
+        west: Math.min(sw.lng, ne.lng),
+        south: Math.min(sw.lat, ne.lat),
+        east: Math.max(sw.lng, ne.lng),
+        north: Math.max(sw.lat, ne.lat),
+      };
+      setViewportBounds(next);
+      onBoundsChange?.(next);
+      return;
+    }
+    const b = map.getBounds();
     if (!b) return;
     const next: MapBounds = {
       west: b.getWest(),
@@ -140,6 +169,12 @@ export function LondonMap({
     setViewportBounds(next);
     onBoundsChange?.(next);
   };
+
+  // Recompute unobstructed viewport bounds whenever left or right sidebars open/close
+  useEffect(() => {
+    emitBounds();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leftOffsetPx, rightOffsetPx]);
   const [hoveredFreshness, setHoveredFreshness] = useState<{
     x: number;
     y: number;
@@ -149,13 +184,9 @@ export function LondonMap({
     () => cachedPostcodeGeoJSON
   );
 
-  // Load London postcode district polygons when freshness heatmap is ON or when
-  // the user selects a map pin limit above 200 (where postcode clustering can activate)
-  const needsPostcodeClustering =
-    showListings && (mapPinLimit === 0 || mapPinLimit > CLUSTER_TRIGGER_COUNT);
-
+  // Lazy-load London postcode district polygons only when freshness heatmap is toggled ON
   useEffect(() => {
-    if ((!showFreshness && !needsPostcodeClustering) || postcodeShapes) return;
+    if (!showFreshness || postcodeShapes) return;
     let cancelled = false;
     fetch('/london-postcodes.geojson')
       .then((res) => (res.ok ? res.json() : null))
@@ -169,12 +200,54 @@ export function LondonMap({
     return () => {
       cancelled = true;
     };
-  }, [showFreshness, needsPostcodeClustering, postcodeShapes]);
+  }, [showFreshness, postcodeShapes]);
 
-  const postcodeIndex = useMemo(
-    () => (postcodeShapes ? buildPostcodeIndex(postcodeShapes) : null),
-    [postcodeShapes]
+  // Build progressive Supercluster index only when user enables >200 pins (500 or All)
+  const needsSupercluster =
+    showListings && (mapPinLimit === 0 || mapPinLimit > CLUSTER_TRIGGER_COUNT);
+
+  const superclusterIndex = useMemo(
+    () => (needsSupercluster ? buildSuperclusterIndex(matchedListings) : null),
+    [needsSupercluster, matchedListings]
   );
+
+  // Quantize zoom to 0.25 steps so dots progressively bloom into full price pills on every zoom notch
+  const markerZoom = Math.round(zoom * 4) / 4;
+
+  const mapMarkers = useMemo(() => {
+    if (!showListings || matchedListings.length === 0) {
+      return {
+        pills: [] as MatchedListing[],
+        dots: [] as MatchedListing[],
+        clusters: [] as MapCluster[],
+        totalInView: 0,
+        shownCount: 0,
+        cappedCount: 0,
+      };
+    }
+    const pinned = new Set<string>();
+    if (selectedListingId) pinned.add(selectedListingId);
+    if (externalHoveredListingId) pinned.add(externalHoveredListingId);
+    if (pinHoveredListingId) pinned.add(pinHoveredListingId);
+    return computeMapMarkers(
+      matchedListings,
+      viewportBounds,
+      markerZoom,
+      pinned,
+      superclusterIndex,
+      mapPinLimit
+    );
+  }, [
+    showListings,
+    matchedListings,
+    viewportBounds,
+    markerZoom,
+    selectedListingId,
+    externalHoveredListingId,
+    pinHoveredListingId,
+    superclusterIndex,
+    mapPinLimit,
+  ]);
 
   const freshnessByPostcode = useMemo(() => {
     const m = new globalThis.Map<string, PostcodeFreshness>();
@@ -445,6 +518,52 @@ export function LondonMap({
         getColor: (d) => [d.color[0], d.color[1], d.color[2], 255],
       }),
 
+      ...(showListings && mapMarkers.dots.length > 0
+        ? [
+            new ScatterplotLayer<MatchedListing>({
+              id: 'secondary-listing-dots',
+              data: mapMarkers.dots,
+              pickable: true,
+              radiusUnits: 'pixels',
+              stroked: true,
+              parameters: flat2DParams,
+              getPosition: (d) => [d.listing.lon, d.listing.lat],
+              getRadius: (d) => {
+                if (dotHoverInfo?.matched.listing.id === d.listing.id) return 7.5;
+                return d.savedGroup ? 6 : 5;
+              },
+              getLineWidth: 1.75,
+              getFillColor: (d) => {
+                if (d.isGone) return [148, 163, 184, 170];
+                if (d.savedGroup) return [...hexToRgb(d.savedGroup.color), 240];
+                if (dotHoverInfo?.matched.listing.id === d.listing.id) return [15, 23, 42, 255];
+                const band = BAND_PALETTE[d.bandIndex % BAND_PALETTE.length];
+                return [...hexToRgb(band.cssBorder), 235];
+              },
+              getLineColor: [255, 255, 255, 245],
+              updateTriggers: {
+                getRadius: [dotHoverInfo?.matched.listing.id],
+                getFillColor: [dotHoverInfo?.matched.listing.id],
+              },
+              onHover: (info: PickingInfo<MatchedListing>) => {
+                if (info.object) {
+                  setDotHoverInfo({ x: info.x, y: info.y, matched: info.object });
+                  onHoverListing?.(info.object.listing.id);
+                } else {
+                  setDotHoverInfo(null);
+                  onHoverListing?.(null);
+                }
+              },
+              onClick: (info: PickingInfo<MatchedListing>) => {
+                if (info.object) {
+                  setDotHoverInfo(null);
+                  onSelectListing(info.object);
+                }
+              },
+            }),
+          ]
+        : []),
+
       new ScatterplotLayer<Station>({
         id: 'tube-stations',
         data: displayStations,
@@ -533,70 +652,24 @@ export function LondonMap({
     hoveredStationId,
     inspectedStationId,
     zoom,
+    showListings,
+    mapMarkers.dots,
+    dotHoverInfo?.matched.listing.id,
     onHoverStation,
     onInspectStation,
-  ]);
-
-  // Declustering is driven purely by visible pins in the current viewport (<= 200),
-  // with extreme street zoom (>= 15.2) as a safety valve for ultra-dense blocks.
-  const atStreetSafetyZoom = zoom >= CLUSTER_MAX_ZOOM;
-
-  const clusteredPins = useMemo(() => {
-    if (!showListings || matchedListings.length === 0) {
-      return {
-        singles: [] as MatchedListing[],
-        clusters: [] as MapCluster[],
-        totalInView: 0,
-        shownCount: 0,
-        cappedCount: 0,
-      };
-    }
-    const pinned = new Set<string>();
-    if (selectedListingId) pinned.add(selectedListingId);
-    if (externalHoveredListingId) pinned.add(externalHoveredListingId);
-    if (pinHoveredListingId) pinned.add(pinHoveredListingId);
-    return clusterListingsForMap(
-      matchedListings,
-      viewportBounds,
-      atStreetSafetyZoom ? CLUSTER_MAX_ZOOM : 0,
-      pinned,
-      postcodeIndex,
-      mapPinLimit
-    );
-  }, [
-    showListings,
-    matchedListings,
-    viewportBounds,
-    atStreetSafetyZoom,
-    selectedListingId,
-    externalHoveredListingId,
-    pinHoveredListingId,
-    postcodeIndex,
-    mapPinLimit,
+    onHoverListing,
+    onSelectListing,
   ]);
 
   const handleClickCluster = (cluster: MapCluster) => {
     const map = mapRef.current;
     if (!map) return;
     setHoveredClusterId(null);
-    const [west, south, east, north] = cluster.bounds;
-    const spanLon = east - west;
-    const spanLat = north - south;
-    if (spanLon > 0.002 || spanLat > 0.0015) {
-      map.fitBounds(
-        [
-          [west, south],
-          [east, north],
-        ],
-        { padding: 80, maxZoom: 14.8, duration: 420 }
-      );
-    } else {
-      map.flyTo({
-        center: [cluster.lon, cluster.lat],
-        zoom: Math.min(15.2, zoom + 1.6),
-        duration: 420,
-      });
-    }
+    map.flyTo({
+      center: [cluster.lon, cluster.lat],
+      zoom: Math.min(SUPERCLUSTER_MAX_ZOOM + 0.5, Math.max(zoom + 1.2, cluster.expansionZoom)),
+      duration: 420,
+    });
   };
 
   return (
@@ -613,7 +686,7 @@ export function LondonMap({
         style={{ width: '100%', height: '100%' }}
         mapStyle="https://tiles.openfreemap.org/styles/positron"
         canvasContextAttributes={{ antialias: true }}
-        cursor={hoverInfo ? 'pointer' : 'grab'}
+        cursor={hoverInfo || dotHoverInfo ? 'pointer' : 'grab'}
         onZoom={(e) => setZoom(e.viewState.zoom)}
         onLoad={emitBounds}
         onMoveEnd={emitBounds}
@@ -621,7 +694,7 @@ export function LondonMap({
         <DeckOverlay layers={layers} interleaved={false} />
 
         {showListings &&
-          clusteredPins.clusters.map((cluster) => {
+          mapMarkers.clusters.map((cluster) => {
             const bandColor = BAND_PALETTE[cluster.minBandIndex % BAND_PALETTE.length];
             const isClusterHovered = hoveredClusterId === cluster.id;
             const unitLabel = cluster.isShortStay ? '/nt' : '/mo';
@@ -632,11 +705,11 @@ export function LondonMap({
                   : `£${cluster.minPrice.toLocaleString()}${unitLabel}`
                 : 'Live price on click';
             const sizeClass =
-              cluster.count >= 30
+              cluster.count >= 100
                 ? 'h-14 w-14'
-                : cluster.count >= 10
+                : cluster.count >= 25
                   ? 'h-12 w-12'
-                  : 'h-11 w-11';
+                  : 'h-10 w-10';
             const colorClass = cluster.isShortStay
               ? isClusterHovered
                 ? 'scale-110 bg-indigo-700 text-white border-white ring-4 ring-indigo-500/35'
@@ -658,8 +731,7 @@ export function LondonMap({
                     <div className="pointer-events-none absolute bottom-full left-1/2 z-40 mb-2.5 w-52 -translate-x-1/2 rounded-xl border border-slate-200/90 bg-white/98 px-3 py-2 text-left shadow-xl backdrop-blur-sm">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-extrabold text-slate-900">
-                          {cluster.postcode} · {cluster.count}{' '}
-                          {cluster.isShortStay ? 'stays' : 'rentals'}
+                          {cluster.count} {cluster.isShortStay ? 'stays' : 'rentals'}
                         </span>
                         <span
                           className="rounded-full border px-1.5 py-0.5 text-[10px] font-semibold text-slate-800"
@@ -675,14 +747,14 @@ export function LondonMap({
                         {rangeLabel}
                       </div>
                       <div className="mt-1 text-[10px] font-semibold text-teal-700">
-                        Click to view individual pins
+                        Click to expand cluster
                       </div>
                     </div>
                   )}
 
                   <button
                     type="button"
-                    aria-label={`${cluster.postcode}: ${cluster.count} ${cluster.isShortStay ? 'stays' : 'rentals'}, ${rangeLabel}, click to zoom in`}
+                    aria-label={`${cluster.count} ${cluster.isShortStay ? 'stays' : 'rentals'}, ${rangeLabel}, click to expand`}
                     onMouseEnter={() => setHoveredClusterId(cluster.id)}
                     onMouseLeave={() =>
                       setHoveredClusterId((prev) => (prev === cluster.id ? null : prev))
@@ -700,9 +772,11 @@ export function LondonMap({
                     <span className="font-mono text-xs font-extrabold leading-none tabular-nums">
                       {cluster.count}
                     </span>
-                    <span className="mt-0.5 text-[9px] font-bold uppercase leading-none tracking-tight opacity-90">
-                      {cluster.postcode}
-                    </span>
+                    {cluster.minPrice > 0 && cluster.count >= 25 && (
+                      <span className="mt-0.5 font-mono text-[8px] font-bold leading-none opacity-90 tabular-nums">
+                        £{cluster.minPrice}+
+                      </span>
+                    )}
                     {cluster.hasSaved && (
                       <span
                         className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-rose-500 text-[9px] leading-none text-white shadow-xs"
@@ -718,7 +792,7 @@ export function LondonMap({
           })}
 
         {showListings &&
-          clusteredPins.singles.map((m) => {
+          mapMarkers.pills.map((m) => {
             const isPinHovered = pinHoveredListingId === m.listing.id;
             const isListHovered = externalHoveredListingId === m.listing.id;
             const isSelected = selectedListingId === m.listing.id;
@@ -950,14 +1024,63 @@ export function LondonMap({
           })}
       </Map>
 
-      {showListings && clusteredPins.cappedCount > 0 && (
+      {showListings && mapMarkers.cappedCount > 0 && (
         <div
           role="status"
           className="pointer-events-none absolute bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-full border border-slate-200/90 bg-white/95 px-3 py-1 text-[11px] font-semibold text-slate-700 shadow-md backdrop-blur-sm"
         >
-          Top {clusteredPins.shownCount} of {clusteredPins.totalInView.toLocaleString()} shown · hover list to preview others
+          Top {mapMarkers.shownCount} of {mapMarkers.totalInView.toLocaleString()} shown · hover list to preview others
         </div>
       )}
+
+      {dotHoverInfo && (() => {
+        const m = dotHoverInfo.matched;
+        const bandColor = BAND_PALETTE[m.bandIndex % BAND_PALETTE.length];
+        const isShortStay =
+          m.listing.category === 'short_stay' || m.listing.priceUnit === 'per_night';
+        const price = getListingPrice(m.listing);
+        const isUnpricedHotel = isShortStay && price === 0;
+        return (
+          <div
+            className="pointer-events-none fixed z-40 w-60 -translate-x-1/2 -translate-y-full rounded-xl border border-slate-200/90 bg-white/98 p-2.5 text-left shadow-xl backdrop-blur-sm"
+            style={{ left: dotHoverInfo.x, top: dotHoverInfo.y - 12 }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              {isUnpricedHotel ? (
+                <span className="text-xs font-extrabold text-indigo-700">
+                  {m.listing.starRating ? `${m.listing.starRating}★ Hotel` : 'Hotel'}
+                  <span className="ml-1 font-normal text-[10px] text-slate-500">· live price</span>
+                </span>
+              ) : (
+                <span className="font-mono text-sm font-extrabold tabular-nums text-slate-900">
+                  £{price.toLocaleString()}
+                  <span className="ml-0.5 font-sans text-[10px] font-medium text-slate-500">
+                    {isShortStay ? '/nt' : '/mo'}
+                  </span>
+                </span>
+              )}
+              <span
+                className="rounded-full border px-1.5 py-0.5 text-[10px] font-semibold text-slate-800"
+                style={{
+                  backgroundColor: bandColor.cssFill,
+                  borderColor: bandColor.cssBorder,
+                }}
+              >
+                {m.bandLabel}
+              </span>
+            </div>
+            <div className="mt-1 line-clamp-1 text-xs font-bold text-slate-900">
+              {m.listing.title}
+            </div>
+            <div className="mt-0.5 text-[10px] font-medium text-slate-500">
+              {[m.listing.roomType, m.listing.area, m.listing.postcode].filter(Boolean).join(' · ')}
+            </div>
+            <div className="mt-1 text-[10px] font-semibold text-teal-700">
+              Click dot to view {isShortStay ? 'stay' : 'listing'}
+            </div>
+          </div>
+        );
+      })()}
 
       {hoverInfo && (
         <div

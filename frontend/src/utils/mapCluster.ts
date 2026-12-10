@@ -1,33 +1,12 @@
-import { bbox as turfBbox, booleanPointInPolygon, point } from '@turf/turf';
-import type { Feature, FeatureCollection, MultiPolygon, Polygon } from 'geojson';
+import Supercluster from 'supercluster';
+import type { ClusterProperties, PointFeature } from 'supercluster';
 import { getListingPrice } from './listingFilter';
 import type { MatchedListing } from './listingFilter';
 import type { MapBounds } from './listingSort';
 
-export interface PostcodePolygonProps {
-  postcode: string;
-  lon: number;
-  lat: number;
-}
-
-export type PostcodeGeoJSON = FeatureCollection<Polygon | MultiPolygon, PostcodePolygonProps>;
-
-interface PostcodeEntry {
-  postcode: string;
-  lon: number;
-  lat: number;
-  bbox: [number, number, number, number]; // [west, south, east, north]
-  feature: Feature<Polygon | MultiPolygon, PostcodePolygonProps>;
-}
-
-export interface PostcodeIndex {
-  entries: PostcodeEntry[];
-  byCode: Map<string, PostcodeEntry>;
-}
-
 export interface MapCluster {
   id: string;
-  postcode: string;
+  clusterId: number;
   lat: number;
   lon: number;
   count: number;
@@ -37,11 +16,12 @@ export interface MapCluster {
   bandLabel: string;
   hasSaved: boolean;
   isShortStay: boolean;
-  bounds: [number, number, number, number]; // [west, south, east, north]
+  expansionZoom: number;
 }
 
-export interface MapClusterResult {
-  singles: MatchedListing[];
+export interface MapMarkerResult {
+  pills: MatchedListing[];
+  dots: MatchedListing[];
   clusters: MapCluster[];
   totalInView: number;
   shownCount: number;
@@ -60,264 +40,312 @@ export const MAP_PIN_LIMIT_OPTIONS: { value: MapPinLimit; label: string }[] = [
 
 export const DEFAULT_MAP_PIN_LIMIT: MapPinLimit = 200;
 export const CLUSTER_TRIGGER_COUNT = 200;
-// Safety fallback only if a single dense street block still has >200 pins at extreme zoom
-export const CLUSTER_MAX_ZOOM = 15.2;
+export const SUPERCLUSTER_MAX_ZOOM = 15;
+
+interface LeafPointProps {
+  listingId: string;
+  minPrice: number;
+  maxPrice: number;
+  minBandIndex: number;
+  bandLabel: string;
+  hasSaved: boolean;
+  isShortStay: boolean;
+}
+
+interface ClusterAggProps {
+  minPrice: number;
+  maxPrice: number;
+  minBandIndex: number;
+  bandLabel: string;
+  hasSaved: boolean;
+  isShortStay: boolean;
+}
+
+export interface SuperclusterBundle {
+  index: Supercluster<LeafPointProps, ClusterAggProps>;
+  byId: Map<string, MatchedListing>;
+}
 
 /**
- * Builds a fast lookup index from london-postcodes.geojson (called once when loaded).
+ * Builds a progressive hierarchical Supercluster k-d tree over all matched listings
+ * so clusters split smoothly on every integer zoom step (10 -> 11 -> 12 -> 13 -> 14 -> 15).
  */
-export function buildPostcodeIndex(geojson: PostcodeGeoJSON): PostcodeIndex {
-  const entries: PostcodeEntry[] = [];
-  const byCode = new Map<string, PostcodeEntry>();
+export function buildSuperclusterIndex(
+  rankedListings: MatchedListing[]
+): SuperclusterBundle | null {
+  if (rankedListings.length === 0) return null;
 
-  for (const feature of geojson.features) {
-    const code = (feature.properties?.postcode || '').trim().toUpperCase();
-    if (!code) continue;
-    let b: [number, number, number, number];
-    try {
-      const raw = turfBbox(feature);
-      b = [raw[0], raw[1], raw[2], raw[3]];
-    } catch {
-      const lon = feature.properties.lon;
-      const lat = feature.properties.lat;
-      b = [lon - 0.01, lat - 0.01, lon + 0.01, lat + 0.01];
-    }
-    const entry: PostcodeEntry = {
-      postcode: code,
-      lon: feature.properties.lon,
-      lat: feature.properties.lat,
-      bbox: b,
-      feature,
-    };
-    entries.push(entry);
-    byCode.set(code, entry);
+  const byId = new Map<string, MatchedListing>();
+  const features: PointFeature<LeafPointProps>[] = [];
+
+  for (const m of rankedListings) {
+    byId.set(m.listing.id, m);
+    const price = getListingPrice(m.listing);
+    const isShortStay =
+      m.listing.category === 'short_stay' || m.listing.priceUnit === 'per_night';
+    features.push({
+      type: 'Feature',
+      geometry: {
+        type: 'Point',
+        coordinates: [m.listing.lon, m.listing.lat],
+      },
+      properties: {
+        listingId: m.listing.id,
+        minPrice: price,
+        maxPrice: price,
+        minBandIndex: m.bandIndex,
+        bandLabel: m.bandLabel,
+        hasSaved: Boolean(m.savedGroup),
+        isShortStay,
+      },
+    });
   }
 
-  return { entries, byCode };
-}
-
-function matchPostcodeFromString(raw: string, byCode: Map<string, PostcodeEntry>): PostcodeEntry | null {
-  const trimmed = raw.trim().toUpperCase();
-  if (!trimmed) return null;
-  const outward = trimmed.split(/\s+/)[0].replace(/[^A-Z0-9]/g, '');
-  if (!outward) return null;
-  const exact = byCode.get(outward);
-  if (exact) return exact;
-  // Central London sub-districts like WC2H, EC2N, SW1A, W1T, N1C -> WC2, EC2, SW1, W1, N1
-  if (outward.length >= 3 && /[A-Z]$/.test(outward)) {
-    const stripped = outward.slice(0, -1);
-    const match = byCode.get(stripped);
-    if (match) return match;
-  }
-  return null;
-}
-
-function resolvePostcodeForListing(
-  listing: MatchedListing['listing'],
-  index: PostcodeIndex
-): PostcodeEntry | null {
-  if (listing.postcode) {
-    const fromStr = matchPostcodeFromString(listing.postcode, index.byCode);
-    if (fromStr) return fromStr;
-  }
-
-  const lon = listing.lon;
-  const lat = listing.lat;
-  const pt = point([lon, lat]);
-
-  for (const entry of index.entries) {
-    const [w, s, e, n] = entry.bbox;
-    if (lon < w || lon > e || lat < s || lat > n) continue;
-    try {
-      if (booleanPointInPolygon(pt, entry.feature)) {
-        return entry;
+  const index = new Supercluster<LeafPointProps, ClusterAggProps>({
+    radius: 62,
+    maxZoom: SUPERCLUSTER_MAX_ZOOM,
+    minPoints: 2,
+    map: (props): ClusterAggProps => ({
+      minPrice: props.minPrice,
+      maxPrice: props.maxPrice,
+      minBandIndex: props.minBandIndex,
+      bandLabel: props.bandLabel,
+      hasSaved: props.hasSaved,
+      isShortStay: props.isShortStay,
+    }),
+    reduce: (acc, props) => {
+      if (props.minPrice > 0) {
+        acc.minPrice = acc.minPrice > 0 ? Math.min(acc.minPrice, props.minPrice) : props.minPrice;
       }
-    } catch {
-      // Ignore malformed geometry
+      if (props.maxPrice > acc.maxPrice) {
+        acc.maxPrice = props.maxPrice;
+      }
+      if (props.minBandIndex < acc.minBandIndex) {
+        acc.minBandIndex = props.minBandIndex;
+        acc.bandLabel = props.bandLabel;
+      }
+      if (props.hasSaved) acc.hasSaved = true;
+      if (props.isShortStay) acc.isShortStay = true;
+    },
+  });
+
+  index.load(features);
+  return { index, byId };
+}
+
+function pointInBounds(lon: number, lat: number, bounds: MapBounds | null): boolean {
+  if (!bounds) return true;
+  return (
+    lon >= bounds.west &&
+    lon <= bounds.east &&
+    lat >= bounds.south &&
+    lat <= bounds.north
+  );
+}
+
+function lonToWorldX(lon: number, scale: number): number {
+  return ((lon + 180) / 360) * scale;
+}
+
+function latToWorldY(lat: number, scale: number): number {
+  const sin = Math.sin((lat * Math.PI) / 180);
+  const clamped = Math.max(-0.9999, Math.min(0.9999, sin));
+  return (0.5 - Math.log((1 + clamped) / (1 - clamped)) / (4 * Math.PI)) * scale;
+}
+
+// Half-dimensions of a price pill marker in screen pixels for collision avoidance
+const PILL_HALF_W = 36;
+const PILL_HALF_H = 15;
+
+/**
+ * Airbnb-style screen-space de-overlapping:
+ * Places priority listings (`pinnedIds`, then `Best Match` rank order) as full non-overlapping
+ * price pills. Any lower-ranked listing whose pill would collide with an already-placed pill
+ * becomes a subtle clickable GPU dot that progressively blooms into a full pill as you zoom in.
+ */
+function deoverlapToPillsAndDots(
+  candidates: MatchedListing[],
+  zoom: number,
+  pinnedIds: Set<string>
+): { pills: MatchedListing[]; dots: MatchedListing[] } {
+  const scale = 256 * Math.pow(2, zoom);
+  const placedBoxes: Array<{ x: number; y: number }> = [];
+  const pills: MatchedListing[] = [];
+  const dots: MatchedListing[] = [];
+
+  const pinnedFirst: MatchedListing[] = [];
+  const rest: MatchedListing[] = [];
+  for (const m of candidates) {
+    if (pinnedIds.has(m.listing.id)) pinnedFirst.push(m);
+    else rest.push(m);
+  }
+
+  // Always show hovered/selected items as full foreground pills
+  for (const m of pinnedFirst) {
+    const x = lonToWorldX(m.listing.lon, scale);
+    const y = latToWorldY(m.listing.lat, scale);
+    placedBoxes.push({ x, y });
+    pills.push(m);
+  }
+
+  for (const m of rest) {
+    const x = lonToWorldX(m.listing.lon, scale);
+    const y = latToWorldY(m.listing.lat, scale);
+
+    let collides = false;
+    for (let i = 0; i < placedBoxes.length; i++) {
+      const box = placedBoxes[i];
+      if (
+        Math.abs(x - box.x) < PILL_HALF_W * 2 &&
+        Math.abs(y - box.y) < PILL_HALF_H * 2
+      ) {
+        collides = true;
+        break;
+      }
+    }
+
+    if (!collides) {
+      placedBoxes.push({ x, y });
+      pills.push(m);
+    } else {
+      dots.push(m);
     }
   }
 
-  // Fallback: snap to nearest postcode center within ~6km (riverbank / boundary edges)
-  let best: PostcodeEntry | null = null;
-  let bestDistSq = 0.08 * 0.08;
-  for (const entry of index.entries) {
-    const dLon = (entry.lon - lon) * 0.62; // rough cos(51.5°) longitude scaling
-    const dLat = entry.lat - lat;
-    const dSq = dLon * dLon + dLat * dLat;
-    if (dSq < bestDistSq) {
-      bestDistSq = dSq;
-      best = entry;
-    }
-  }
-  return best;
+  return { pills, dots };
 }
 
 /**
- * Viewport-driven postcode clusterer + user-selectable pin cap for MapLibre DOM markers.
+ * Combined Airbnb-style de-overlapping (A) + Progressive Supercluster (C):
  *
- * - Expects `rankedListings` to already be sorted by Best Match (or active sort).
- * - Counts listings strictly inside the visible map viewport `bounds`.
- * - Limits map display to `pinLimit` highest-ranked listings in the current viewport
- *   (default 200; `0` = All), while ALWAYS injecting `pinnedIds` (hovered in the left list
- *   or selected) so hovering an item outside the cap immediately reveals its pin on the map.
- * - Declusters naturally at whatever zoom level brings visible pins down to `<= 200`
- *   (no fixed zoom threshold required; extreme street zoom >= 15.2 acts only as a safety valve).
- * - When `> 200` pins are visible in the current viewport (`500` or `All` cap), groups them
- *   into postcode district circles centered on each district from `london-postcodes.geojson`.
+ * - Under `<= 200` visible pins (default `200`, or zoomed in under `500`/`All`):
+ *   Renders non-overlapping `Best Match` price pills + clickable GPU dots that progressively
+ *   bloom into full price pills on every zoom notch as screen space opens up.
+ * - Under `> 200` visible pins (`500` or `All` cap below street zoom 15):
+ *   Uses Supercluster's hierarchical k-d tree so clusters split smoothly on every single
+ *   zoom step and dissolve into Airbnb pills + dots as soon as `<= 200` listings are in view.
  */
-export function clusterListingsForMap(
+export function computeMapMarkers(
   rankedListings: MatchedListing[],
   bounds: MapBounds | null,
   zoom: number,
   pinnedIds: Set<string>,
-  postcodeIndex: PostcodeIndex | null,
+  supercluster: SuperclusterBundle | null,
   pinLimit: MapPinLimit = DEFAULT_MAP_PIN_LIMIT
-): MapClusterResult {
+): MapMarkerResult {
   if (rankedListings.length === 0) {
-    return { singles: [], clusters: [], totalInView: 0, shownCount: 0, cappedCount: 0 };
+    return { pills: [], dots: [], clusters: [], totalInView: 0, shownCount: 0, cappedCount: 0 };
   }
 
   const inView: MatchedListing[] = [];
-  const pinnedOutsideTop: MatchedListing[] = [];
+  const pinnedAll: MatchedListing[] = [];
 
   for (const m of rankedListings) {
-    const isPinned = pinnedIds.has(m.listing.id);
-    const inside =
-      !bounds ||
-      (m.listing.lon >= bounds.west &&
-        m.listing.lon <= bounds.east &&
-        m.listing.lat >= bounds.south &&
-        m.listing.lat <= bounds.north);
-
-    if (inside) {
+    if (pinnedIds.has(m.listing.id)) pinnedAll.push(m);
+    if (pointInBounds(m.listing.lon, m.listing.lat, bounds)) {
       inView.push(m);
-    } else if (isPinned) {
-      pinnedOutsideTop.push(m);
     }
   }
 
   const totalInView = inView.length;
-  if (totalInView === 0 && pinnedOutsideTop.length === 0) {
-    return { singles: [], clusters: [], totalInView: 0, shownCount: 0, cappedCount: 0 };
+  if (totalInView === 0 && pinnedAll.length === 0) {
+    return { pills: [], dots: [], clusters: [], totalInView: 0, shownCount: 0, cappedCount: 0 };
   }
 
   const effectiveLimit = pinLimit > 0 ? pinLimit : inView.length;
-  const topInView = inView.slice(0, effectiveLimit);
-  const topIds = new Set(topInView.map((m) => m.listing.id));
+  const shownInView = Math.min(totalInView, effectiveLimit);
 
-  // Always reveal any currently hovered/selected listing even if ranked past the pin cap
-  const extraPinned: MatchedListing[] = [...pinnedOutsideTop];
-  for (let i = effectiveLimit; i < inView.length; i++) {
-    if (pinnedIds.has(inView[i].listing.id) && !topIds.has(inView[i].listing.id)) {
-      extraPinned.push(inView[i]);
-    }
-  }
-
-  const cappedCount = Math.max(0, totalInView - topInView.length);
-  const shownCount = topInView.length;
-
-  // Viewport-driven declustering: whenever <= 200 pins are visible in the current viewport,
-  // render individual pins directly regardless of zoom level.
+  // Mode A: Airbnb-style non-overlapping price pills + blooming GPU dots
   if (
-    topInView.length <= CLUSTER_TRIGGER_COUNT ||
-    zoom >= CLUSTER_MAX_ZOOM ||
-    !postcodeIndex
+    shownInView <= CLUSTER_TRIGGER_COUNT ||
+    zoom >= SUPERCLUSTER_MAX_ZOOM ||
+    !supercluster ||
+    !bounds
   ) {
+    const topInView = inView.slice(0, effectiveLimit);
+    const topIds = new Set(topInView.map((m) => m.listing.id));
+    const extraPinned = pinnedAll.filter((m) => !topIds.has(m.listing.id));
+    const { pills, dots } = deoverlapToPillsAndDots(
+      [...topInView, ...extraPinned],
+      zoom,
+      pinnedIds
+    );
+
     return {
-      singles: [...topInView, ...extraPinned],
+      pills,
+      dots,
       clusters: [],
       totalInView,
-      shownCount,
-      cappedCount,
+      shownCount: topInView.length,
+      cappedCount: Math.max(0, totalInView - topInView.length),
     };
   }
 
-  // Zoomed out & dense: group into outward postcode district centers
-  const pinnedSingles: MatchedListing[] = [...extraPinned];
-  const buckets = new Map<string, { entry: PostcodeEntry | null; items: MatchedListing[] }>();
+  // Mode C: Progressive hierarchical Supercluster (> 200 visible pins)
+  const rawFeatures = supercluster.index.getClusters(
+    [bounds.west, bounds.south, bounds.east, bounds.north],
+    Math.floor(zoom)
+  );
 
-  for (const m of topInView) {
-    if (pinnedIds.has(m.listing.id)) {
-      pinnedSingles.push(m);
-      continue;
-    }
-    const entry = resolvePostcodeForListing(m.listing, postcodeIndex);
-    const key = entry ? entry.postcode : 'OTHER';
-    const existing = buckets.get(key);
-    if (existing) {
-      existing.items.push(m);
-    } else {
-      buckets.set(key, { entry, items: [m] });
-    }
-  }
-
-  const singles: MatchedListing[] = [...pinnedSingles];
   const clusters: MapCluster[] = [];
+  const leafListings: MatchedListing[] = [];
+  const seenLeafIds = new Set<string>();
 
-  for (const [code, { entry, items }] of buckets) {
-    if (items.length === 1) {
-      singles.push(items[0]);
-      continue;
+  for (const f of rawFeatures) {
+    const [lon, lat] = f.geometry.coordinates;
+    const props = f.properties as
+      | (ClusterProperties & ClusterAggProps)
+      | LeafPointProps;
+
+    if ('cluster' in props && props.cluster) {
+      let expansionZoom = Math.min(SUPERCLUSTER_MAX_ZOOM, Math.floor(zoom) + 2);
+      try {
+        expansionZoom = Math.min(
+          SUPERCLUSTER_MAX_ZOOM + 0.5,
+          supercluster.index.getClusterExpansionZoom(props.cluster_id)
+        );
+      } catch {
+        // Fallback zoom if cluster_id unavailable
+      }
+
+      clusters.push({
+        id: `sc-${props.cluster_id}`,
+        clusterId: props.cluster_id,
+        lat,
+        lon,
+        count: props.point_count,
+        minPrice: props.minPrice ?? 0,
+        maxPrice: props.maxPrice ?? 0,
+        minBandIndex: props.minBandIndex ?? 0,
+        bandLabel: props.bandLabel ?? '',
+        hasSaved: Boolean(props.hasSaved),
+        isShortStay: Boolean(props.isShortStay),
+        expansionZoom,
+      });
+    } else {
+      const leaf = supercluster.byId.get((props as LeafPointProps).listingId);
+      if (leaf && !seenLeafIds.has(leaf.listing.id)) {
+        seenLeafIds.add(leaf.listing.id);
+        leafListings.push(leaf);
+      }
     }
-
-    let sumLat = 0;
-    let sumLon = 0;
-    let west = Number.POSITIVE_INFINITY;
-    let east = Number.NEGATIVE_INFINITY;
-    let south = Number.POSITIVE_INFINITY;
-    let north = Number.NEGATIVE_INFINITY;
-    let minPrice = Number.POSITIVE_INFINITY;
-    let maxPrice = 0;
-    let minBandIndex = Number.POSITIVE_INFINITY;
-    let bandLabel = items[0].bandLabel;
-    let hasSaved = false;
-    let isShortStay = false;
-
-    for (const m of items) {
-      sumLat += m.listing.lat;
-      sumLon += m.listing.lon;
-      if (m.listing.lon < west) west = m.listing.lon;
-      if (m.listing.lon > east) east = m.listing.lon;
-      if (m.listing.lat < south) south = m.listing.lat;
-      if (m.listing.lat > north) north = m.listing.lat;
-
-      const p = getListingPrice(m.listing);
-      if (p > 0) {
-        if (p < minPrice) minPrice = p;
-        if (p > maxPrice) maxPrice = p;
-      }
-      if (m.bandIndex < minBandIndex) {
-        minBandIndex = m.bandIndex;
-        bandLabel = m.bandLabel;
-      }
-      if (m.savedGroup) hasSaved = true;
-      if (m.listing.category === 'short_stay' || m.listing.priceUnit === 'per_night') {
-        isShortStay = true;
-      }
-    }
-
-    clusters.push({
-      id: `pc-${code}`,
-      postcode: code === 'OTHER' ? 'Area' : code,
-      // Center badge on the postcode district's official center from london-postcodes.geojson
-      lat: entry ? entry.lat : sumLat / items.length,
-      lon: entry ? entry.lon : sumLon / items.length,
-      count: items.length,
-      minPrice: Number.isFinite(minPrice) ? minPrice : 0,
-      maxPrice,
-      minBandIndex: Number.isFinite(minBandIndex) ? minBandIndex : 0,
-      bandLabel,
-      hasSaved,
-      isShortStay,
-      bounds: [west, south, east, north],
-    });
   }
+
+  for (const m of pinnedAll) {
+    if (!seenLeafIds.has(m.listing.id)) {
+      seenLeafIds.add(m.listing.id);
+      leafListings.push(m);
+    }
+  }
+
+  const { pills, dots } = deoverlapToPillsAndDots(leafListings, zoom, pinnedIds);
 
   return {
-    singles,
+    pills,
+    dots,
     clusters,
     totalInView,
-    shownCount,
-    cappedCount,
+    shownCount: totalInView,
+    cappedCount: 0,
   };
 }
