@@ -757,6 +757,12 @@ func (s *Server) handleListListings(w http.ResponseWriter, r *http.Request) {
 			maxMinNights = v
 		}
 	}
+	minGuests := 0
+	if raw := q.Get("minGuests"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
+			minGuests = v
+		}
+	}
 	limit := 0
 	if raw := q.Get("limit"); raw != "" {
 		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
@@ -784,6 +790,7 @@ func (s *Server) handleListListings(w http.ResponseWriter, r *http.Request) {
 		IncludeUnpriced: includeUnpriced,
 		MinRating:       minRating,
 		MaxMinNights:    maxMinNights,
+		MinGuests:       minGuests,
 		IncludeGone:     q.Get("includeGone") == "true",
 		ViewerUserID:    u.ID,
 		BBox:            parseBBoxQuery(q.Get("bbox")),

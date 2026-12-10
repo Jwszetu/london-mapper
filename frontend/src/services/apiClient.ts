@@ -530,6 +530,7 @@ export interface FetchListingsOptions {
   includeUnpriced?: boolean;
   minRating?: number;
   maxMinNights?: number;
+  minGuests?: number;
   bbox?: [number, number, number, number];
   limit?: number;
 }
@@ -557,6 +558,7 @@ export async function fetchListings(
   }
   if (opts.minRating && opts.minRating > 0) params.set('minRating', String(opts.minRating));
   if (opts.maxMinNights && opts.maxMinNights > 0) params.set('maxMinNights', String(opts.maxMinNights));
+  if (opts.minGuests && opts.minGuests > 1) params.set('minGuests', String(opts.minGuests));
   if (opts.bbox) params.set('bbox', opts.bbox.join(','));
   if (opts.limit && opts.limit > 0) params.set('limit', String(opts.limit));
 

@@ -86,6 +86,7 @@ type ListingQuery struct {
 	IncludeUnpriced bool
 	MinRating       float64
 	MaxMinNights    int
+	MinGuests       int
 	IncludeGone     bool
 	ViewerUserID    string
 	BBox            *[4]float64 // [swLon, swLat, neLon, neLat]
@@ -677,6 +678,10 @@ func (s *Store) QueryListings(q ListingQuery) ([]Listing, error) {
 		query += ` AND (min_nights = 0 OR min_nights <= ?)`
 		args = append(args, q.MaxMinNights)
 	}
+	if q.MinGuests > 1 {
+		query += ` AND (source != 'inside_airbnb' OR COALESCE(CAST(json_extract(attributes_json, '$.accommodates') AS INTEGER), 0) = 0 OR CAST(json_extract(attributes_json, '$.accommodates') AS INTEGER) >= ?)`
+		args = append(args, q.MinGuests)
+	}
 	if q.BBox != nil {
 		// [swLon, swLat, neLon, neLat]
 		query += ` AND lon >= ? AND lon <= ? AND lat >= ? AND lat <= ?`
@@ -684,7 +689,7 @@ func (s *Store) QueryListings(q ListingQuery) ([]Listing, error) {
 	}
 
 	if category == "short_stay" {
-		query += ` ORDER BY CASE WHEN price_amount > 0 THEN 0 ELSE 1 END ASC, rating DESC, price_amount ASC, id ASC`
+		query += ` ORDER BY CASE WHEN price_amount > 0 THEN 0 ELSE 1 END ASC, review_count DESC, rating DESC, price_amount DESC, id ASC`
 	} else {
 		query += ` ORDER BY price_amount ASC, id ASC`
 	}

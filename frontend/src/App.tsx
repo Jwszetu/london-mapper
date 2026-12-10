@@ -255,6 +255,32 @@ export default function App() {
     []
   );
 
+  const fetchAllStayListings = useCallback(
+    async (signal?: AbortSignal, minGuests?: number): Promise<Listing[]> => {
+      const [airbnb, hotels, clips] = await Promise.all([
+        fetchListings(
+          {
+            category: 'short_stay',
+            sources: ['inside_airbnb'],
+            minGuests: minGuests && minGuests > 1 ? minGuests : undefined,
+            limit: 1500,
+          },
+          signal
+        ).catch(() => []),
+        fetchListings(
+          { category: 'short_stay', sources: ['nuitee'], includeUnpriced: true, limit: 1500 },
+          signal
+        ).catch(() => []),
+        fetchListings(
+          { category: 'short_stay', sources: ['clip'], includeUnpriced: true, limit: 500 },
+          signal
+        ).catch(() => []),
+      ]);
+      return [...airbnb, ...hotels, ...clips];
+    },
+    []
+  );
+
   const hydrateUserSession = useCallback(
     async (user: AuthUser, availableStations?: Station[], signal?: AbortSignal) => {
       hydratedUserIdRef.current = null;
@@ -264,9 +290,7 @@ export default function App() {
         fetchSavedFilters(signal).catch(() => []),
         fetchActiveFilterState(signal).catch(() => null),
         fetchListings(false, signal).catch(() => []),
-        fetchListings({ category: 'short_stay', includeUnpriced: true, limit: 2000 }, signal).catch(
-          () => []
-        ),
+        fetchAllStayListings(signal),
         user.isAdmin || user.isOperator ? fetchSyncStatus(signal).catch(() => null) : Promise.resolve(null),
       ]);
       setListingGroups(groupsRes.groups);
@@ -283,7 +307,7 @@ export default function App() {
       }
       hydratedUserIdRef.current = user.id;
     },
-    [applyMapperFilter]
+    [applyMapperFilter, fetchAllStayListings]
   );
 
   const connectToBackend = useCallback((signal?: AbortSignal) => {
@@ -441,6 +465,20 @@ export default function App() {
     setLiveRatesById({});
     setLiveRatesError(null);
   }, [stayFilters.checkIn, stayFilters.checkOut, stayFilters.guests]);
+
+  // Re-fetch short stays when guest count changes so Airbnb accommodates>=guests queries the full DB
+  useEffect(() => {
+    if (!currentUser || dataSource === 'dummy' || mode !== 'short_stay') return;
+    const controller = new AbortController();
+    fetchAllStayListings(controller.signal, stayFilters.guests)
+      .then((loaded) => {
+        if (!controller.signal.aborted) {
+          setStayListings(loaded);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [currentUser, dataSource, mode, stayFilters.guests, fetchAllStayListings]);
 
   const effectiveStayListings = useMemo(() => {
     const keys = Object.keys(liveRatesById);
@@ -1049,7 +1087,7 @@ export default function App() {
             fetchListings(Boolean(spareRoomFilters.includeGone))
               .then(setListings)
               .catch(() => {});
-            fetchListings({ category: 'short_stay', includeUnpriced: true, limit: 2000 })
+            fetchAllStayListings()
               .then(setStayListings)
               .catch(() => {});
             fetchProvidersStatus().then(setProviderStatus).catch(() => {});

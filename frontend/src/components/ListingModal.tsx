@@ -558,6 +558,7 @@ export function ListingModal({
                   <img
                     src={activePhoto}
                     alt={`${listing.title} — photo ${photoIdx + 1} of ${photos.length}`}
+                    referrerPolicy="no-referrer"
                     className="h-64 w-full object-cover"
                   />
                   {photos.length > 1 && (
@@ -602,7 +603,12 @@ export function ListingModal({
                             : 'border-transparent opacity-65 hover:opacity-100'
                         }`}
                       >
-                        <img src={src} alt="" className="h-full w-full object-cover" />
+                        <img
+                          src={src}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
                       </button>
                     ))}
                   </div>

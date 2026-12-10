@@ -80,6 +80,7 @@ export function ListingCard({
               alt=""
               loading="lazy"
               decoding="async"
+              referrerPolicy="no-referrer"
               className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
             />
           ) : (

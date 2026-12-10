@@ -178,6 +178,9 @@ export function getListingPrice(listing: Listing): number {
   return listing.pricePcm || 0;
 }
 
+const SINGLE_OCCUPANT_OR_DORM_RE =
+  /\b(single room|single occupant|single occupancy|for 1 person|bed in \d+-bed|mixed dorm|female dorm|male dorm|dormitory|bunk bed in)\b/i;
+
 /**
  * Filters short-stay listings inside visible commute isochrone polygons using unified StayFilters.
  */
@@ -228,8 +231,26 @@ export function filterStaysInBands(
     }
     if (listing.minNights && listing.minNights > tripNights) continue;
 
+    const attrs = parseListingAttributes(listing);
+    const accommodates =
+      typeof attrs.accommodates === 'number' && attrs.accommodates > 0 ? attrs.accommodates : 0;
+
+    if (filters.guests > 1) {
+      if (accommodates > 0 && accommodates < filters.guests) {
+        continue;
+      }
+      // Fallback for summary CSV rows lacking `accommodates`: exclude single-occupant rooms & dorm beds
+      if (accommodates === 0 && listing.source === 'inside_airbnb') {
+        if (listing.stayType === 'hostel' || SINGLE_OCCUPANT_OR_DORM_RE.test(listing.title)) {
+          continue;
+        }
+        if (filters.guests >= 3 && listing.stayType === 'private_room') {
+          continue;
+        }
+      }
+    }
+
     if (filters.superhostOnly) {
-      const attrs = parseListingAttributes(listing);
       // Graceful semantics: keep hotels if they have high rating >= 4.5, filter Airbnb to superhost
       if (listing.source === 'inside_airbnb' && !attrs.superhost) continue;
       if (listing.source === 'nuitee' && (listing.rating ?? 0) < 4.5) continue;

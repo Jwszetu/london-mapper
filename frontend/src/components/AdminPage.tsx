@@ -818,8 +818,7 @@ export function AdminPage({
                       Short-Stay Catalog — Inside Airbnb London (CC BY 4.0)
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Stream an official London <code className="font-mono">listings.csv.gz</code> or{' '}
-                      <code className="font-mono">listings.csv</code> snapshot into Short Stays mode.
+                      Stream an official London <code className="font-mono">data/listings.csv.gz</code> (<strong>Detailed Listings</strong> — includes photos, ratings &amp; descriptions; the summary <code className="font-mono">listings.csv</code> omits them).
                       Zero scraping — inactive (<code className="font-mono">availability_365=0</code>) rows are filtered out automatically.
                     </p>
                   </div>
