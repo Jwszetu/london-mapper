@@ -13,6 +13,8 @@ import type { AuthUser, ListingCategory } from '../services/apiClient';
 import type { MatchedListing } from '../utils/listingFilter';
 import { getSortOptionsForMode } from '../utils/listingSort';
 import type { ListingSortOption } from '../utils/listingSort';
+import { MAP_PIN_LIMIT_OPTIONS } from '../utils/mapCluster';
+import type { MapPinLimit } from '../utils/mapCluster';
 
 const PAGE_SIZE = 40;
 
@@ -27,6 +29,8 @@ interface ResultsPanelProps {
   onToggleOnlyInMapView: (next: boolean) => void;
   sortBy: ListingSortOption;
   onChangeSort: (next: ListingSortOption) => void;
+  mapPinLimit: MapPinLimit;
+  onChangeMapPinLimit: (next: MapPinLimit) => void;
   showListings: boolean;
   onToggleShowListings: (next: boolean) => void;
   hoveredListingId: string | null;
@@ -49,6 +53,8 @@ export function ResultsPanel({
   onToggleOnlyInMapView,
   sortBy,
   onChangeSort,
+  mapPinLimit,
+  onChangeMapPinLimit,
   showListings,
   onToggleShowListings,
   hoveredListingId,
@@ -188,6 +194,40 @@ export function ResultsPanel({
               </option>
             ))}
           </select>
+        </div>
+
+        {/* Map pin limit selector (clusters by postcode only above 200) */}
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-slate-500">
+            <MapPin className="h-3 w-3" aria-hidden="true" />
+            Map pins
+          </span>
+          <div
+            role="group"
+            aria-label="Maximum pins shown on map"
+            className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50/70 p-0.5"
+          >
+            {MAP_PIN_LIMIT_OPTIONS.map((opt) => {
+              const active = mapPinLimit === opt.value;
+              return (
+                <button
+                  key={opt.label}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onChangeMapPinLimit(opt.value)}
+                  className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-bold transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+                    active
+                      ? mode === 'short_stay'
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : 'bg-teal-700 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Map-viewport scope toggle */}

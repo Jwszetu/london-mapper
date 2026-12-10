@@ -108,23 +108,6 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
-function commuteBandFactor(bandIndex: number): number {
-  switch (bandIndex) {
-    case 0:
-      return 1.0;
-    case 1:
-      return 0.78;
-    case 2:
-      return 0.55;
-    case 3:
-      return 0.38;
-    case 4:
-      return 0.25;
-    default:
-      return Math.max(0.1, 0.25 * Math.pow(0.7, bandIndex - 4));
-  }
-}
-
 function medianOf(values: number[]): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -205,9 +188,13 @@ function effectiveRentalPrice(listing: Listing): number {
 const MON_FRI_RE = /\b(mon\s*[-–to]+\s*fri|monday\s+to\s+friday|weekday\s+only|weekdays\s+only)\b/i;
 
 /**
- * Computes deterministic 0..100 Best Match scores for all matched listings.
- * - Short Stays: Commute band (35%) + Bayesian trust (30%) + Value vs band median (20%) + Fit & completeness (15%)
- * - Rentals:     Commute band (35%) + Effective value vs band median (25%) + Freshness & price-drop momentum (20%) + Quality proxies (20%)
+ * Computes deterministic 0..100 band-free Best Match scores for all matched listings.
+ * Travel-time bands are intentionally omitted from the score so users can judge
+ * distance visually on the map (and pins spread organically across all reachable bands),
+ * while peer price medians are still calculated per commute band for fair local value.
+ *
+ * - Short Stays: Bayesian trust & review proof (45%) + Value vs band median (35%) + Fit & completeness (20%)
+ * - Rentals:     Effective value vs band median (40%) + Freshness & price-drop momentum (30%) + Quality proxies (30%)
  */
 export function computeBestMatchScores(
   matched: MatchedListing[],
@@ -263,7 +250,6 @@ export function computeBestMatchScores(
 
   for (const m of matched) {
     const l = m.listing;
-    const commutePts = commuteBandFactor(m.bandIndex) * 35;
 
     if (isShortStay) {
       const attrs = parseListingAttributes(l);
@@ -274,7 +260,7 @@ export function computeBestMatchScores(
           : 0;
       const isHotel = l.source === 'nuitee' || l.stayType === 'hotel';
 
-      // Bayesian Trust Score (0..30 pts)
+      // 1. Bayesian Trust & Review Proof (0..45 pts)
       const C = 4.5;
       const priorM = 10;
       let rBayes: number;
@@ -295,46 +281,55 @@ export function computeBestMatchScores(
       }
 
       const trustNorm = clamp((rBayes - 3.5) / 1.5, 0, 1);
-      let trustPts = trustNorm * 27;
+      let trustPts = trustNorm * 35;
+
+      // Review establishment proof (0..6 pts)
+      if ((l.reviewCount ?? 0) > 0) {
+        trustPts += Math.min(1, Math.log1p(l.reviewCount!) / Math.log1p(150)) * 6;
+      } else if (isHotel && (l.starRating ?? 0) > 0) {
+        trustPts += clamp((l.starRating ?? 0) / 5, 0.2, 1) * 3.5;
+      }
+
       if (isSuperhost || (isHotel && (l.starRating ?? 0) >= 5 && rBayes >= 4.65)) {
-        trustPts += 3;
+        trustPts += 4;
       } else if (l.source === 'clip') {
         // Modest personal-intent bump for user-clipped stays
-        trustPts += 3;
+        trustPts += 4;
       }
-      trustPts = clamp(trustPts, 0, 30);
+      trustPts = clamp(trustPts, 0, 45);
 
-      // Value-for-Money vs Band Median (0..20 pts)
+      // 2. Value-for-Money vs Same-Band Median (0..35 pts)
       const price = getListingPrice(l);
       let valuePts: number;
       if (price <= 0) {
-        // Static unpriced hotel awaiting live rate fetch
-        valuePts = 10;
+        // Static unpriced hotel awaiting live rate fetch sits at neutral mid-value
+        valuePts = 17.5;
       } else {
         const peerMedian = getPeerMedian(m.bandIndex, l.stayType || 'other');
-        valuePts = medianValueFactor(price, peerMedian, 0.4) * 20;
+        valuePts = medianValueFactor(price, peerMedian, 0.4) * 35;
       }
 
-      // Fit & Completeness (0..15 pts)
+      // 3. Fit & Completeness (0..20 pts)
       let fitPts = 0;
-      if (l.imageUrl && l.imageUrl.trim() !== '') fitPts += 5;
+      if (l.imageUrl && l.imageUrl.trim() !== '') fitPts += 7;
       const descLen = (l.description ?? '').trim().length;
-      if (descLen >= 120) fitPts += 4;
-      else if (descLen >= 40) fitPts += 2;
+      if (descLen >= 120) fitPts += 5;
+      else if (descLen >= 40) fitPts += 2.5;
 
       if (accommodates > 0) {
         const diff = accommodates - guests;
-        if (diff >= 0 && diff <= 2) fitPts += 6;
-        else if (diff >= 3 && diff <= 4) fitPts += 4;
-        else if (diff >= 5) fitPts += 2;
+        if (diff >= 0 && diff <= 2) fitPts += 8;
+        else if (diff >= 3 && diff <= 4) fitPts += 5.5;
+        else if (diff >= 5) fitPts += 3;
       } else {
-        fitPts += 3.5;
+        fitPts += 4.5;
       }
-      fitPts = clamp(fitPts, 0, 15);
+      fitPts = clamp(fitPts, 0, 20);
 
-      scores.set(l.id, Math.round((commutePts + trustPts + valuePts + fitPts) * 100) / 100);
+      scores.set(l.id, Math.round((trustPts + valuePts + fitPts) * 100) / 100);
     } else {
-      // Rentals Best Match
+      // Rentals Best Match (band-free)
+      // 1. Effective Value-for-Money vs Same-Band Median (0..40 pts)
       const effRent = effectiveRentalPrice(l);
       const bucket = rentalRoomBucket(l);
       const peerMedian = getPeerMedian(m.bandIndex, bucket);
@@ -347,44 +342,44 @@ export function computeBestMatchScores(
       ) {
         valueFactor *= 0.65;
       }
-      const valuePts = valueFactor * 25;
+      const valuePts = valueFactor * 40;
 
-      // Freshness & Momentum (0..20 pts)
-      let freshPts = 1;
+      // 2. Freshness & Price-Drop Momentum (0..30 pts)
+      let freshPts = 1.5;
       const ts = seenTimestamp(m);
       if (ts > 0) {
         const ageHours = Math.max(0, (nowMs - ts) / (1000 * 60 * 60));
-        if (ageHours <= 24) freshPts = 14;
-        else if (ageHours <= 72) freshPts = 12;
-        else if (ageHours <= 24 * 7) freshPts = 9;
-        else if (ageHours <= 24 * 14) freshPts = 6;
-        else if (ageHours <= 24 * 30) freshPts = 3;
+        if (ageHours <= 24) freshPts = 21;
+        else if (ageHours <= 72) freshPts = 18;
+        else if (ageHours <= 24 * 7) freshPts = 13;
+        else if (ageHours <= 24 * 14) freshPts = 8;
+        else if (ageHours <= 24 * 30) freshPts = 4;
       }
       if (l.prevPricePcm && l.pricePcm > 0 && l.prevPricePcm > l.pricePcm) {
         const dropPct = (l.prevPricePcm - l.pricePcm) / l.prevPricePcm;
-        freshPts += Math.min(6, 4 + dropPct * 15);
+        freshPts += Math.min(9, 6 + dropPct * 20);
       }
-      freshPts = clamp(freshPts, 0, 20);
+      freshPts = clamp(freshPts, 0, 30);
 
-      // Quality Proxies (0..20 pts)
+      // 3. Quality Proxies (0..30 pts)
       let qualPts = 0;
-      if (l.imageUrl && l.imageUrl.trim() !== '') qualPts += 5;
-      if (l.freeToContact) qualPts += 3;
-      if (l.ensuite) qualPts += 3;
-      if (l.livingRoom) qualPts += 2.5;
-      if (l.billsIncluded) qualPts += 2;
+      if (l.imageUrl && l.imageUrl.trim() !== '') qualPts += 7.5;
+      if (l.freeToContact) qualPts += 4.5;
+      if (l.ensuite) qualPts += 4.5;
+      if (l.livingRoom) qualPts += 3.5;
+      if (l.billsIncluded) qualPts += 3;
       const descLen = (l.description ?? '').trim().length;
-      if (descLen >= 160) qualPts += 3;
-      else if (descLen >= 60) qualPts += 1.5;
+      if (descLen >= 160) qualPts += 4;
+      else if (descLen >= 60) qualPts += 2;
 
       const mates = l.numFlatmates ?? 0;
-      if (mates >= 1 && mates <= 4) qualPts += 2.5;
-      else if (mates >= 5 && mates <= 6) qualPts += 1;
-      else if (mates === 0) qualPts += 1;
+      if (mates >= 1 && mates <= 4) qualPts += 3;
+      else if (mates >= 5 && mates <= 6) qualPts += 1.5;
+      else if (mates === 0) qualPts += 1.5;
       // 7+ HMO receives 0
-      qualPts = clamp(qualPts, 0, 20);
+      qualPts = clamp(qualPts, 0, 30);
 
-      scores.set(l.id, Math.round((commutePts + valuePts + freshPts + qualPts) * 100) / 100);
+      scores.set(l.id, Math.round((valuePts + freshPts + qualPts) * 100) / 100);
     }
   }
 

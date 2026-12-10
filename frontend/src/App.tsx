@@ -71,6 +71,8 @@ import {
   sortMatchedListings,
 } from './utils/listingSort';
 import type { ListingSortOption, MapBounds } from './utils/listingSort';
+import { DEFAULT_MAP_PIN_LIMIT, MAP_PIN_LIMIT_OPTIONS } from './utils/mapCluster';
+import type { MapPinLimit } from './utils/mapCluster';
 import { LondonMap } from './components/LondonMap';
 import { DrilldownDrawer } from './components/DrilldownDrawer';
 import { MapLegend } from './components/MapLegend';
@@ -114,6 +116,29 @@ export default function App() {
   const [mapBounds, setMapBounds] = useState<MapBounds | null>(null);
   const [onlyInMapView, setOnlyInMapView] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<ListingSortOption>('best_match');
+  const [mapPinLimit, setMapPinLimit] = useState<MapPinLimit>(() => {
+    try {
+      const raw = window.localStorage.getItem('london-mapper:map-pin-limit');
+      if (raw !== null) {
+        const parsed = Number(raw);
+        if (MAP_PIN_LIMIT_OPTIONS.some((o) => o.value === parsed)) {
+          return parsed as MapPinLimit;
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return DEFAULT_MAP_PIN_LIMIT;
+  });
+
+  const handleChangeMapPinLimit = useCallback((next: MapPinLimit) => {
+    setMapPinLimit(next);
+    try {
+      window.localStorage.setItem('london-mapper:map-pin-limit', String(next));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
   const [leftSidebarOpen, setLeftSidebarOpen] = useState<boolean>(() => {
     try {
       const saved = window.localStorage.getItem('london-mapper:left-sidebar-open');
@@ -1299,6 +1324,7 @@ export default function App() {
             visibleBands={visibleBands}
             matchedListings={rankedMatchedListings}
             showListings={showListings}
+            mapPinLimit={mapPinLimit}
             showFreshness={mode === 'rental' && showFreshness}
             freshnessPostcodes={freshnessPostcodes}
             selectedListingId={selectedListingId}
@@ -1326,6 +1352,8 @@ export default function App() {
           onToggleOnlyInMapView={setOnlyInMapView}
           sortBy={effectiveSortBy}
           onChangeSort={setSortBy}
+          mapPinLimit={mapPinLimit}
+          onChangeMapPinLimit={handleChangeMapPinLimit}
           showListings={showListings}
           onToggleShowListings={setShowListings}
           hoveredListingId={hoveredListingId}

@@ -11,8 +11,19 @@ import { BAND_PALETTE } from '../utils/isochroneBands';
 import type { MatchedListing } from '../utils/listingFilter';
 import { getListingPrice } from '../utils/listingFilter';
 import type { MapBounds } from '../utils/listingSort';
-import { clusterListingsForMap } from '../utils/mapCluster';
-import type { MapCluster } from '../utils/mapCluster';
+import {
+  buildPostcodeIndex,
+  CLUSTER_BREAKUP_ZOOM,
+  CLUSTER_TRIGGER_COUNT,
+  clusterListingsForMap,
+  DEFAULT_MAP_PIN_LIMIT,
+} from '../utils/mapCluster';
+import type {
+  MapCluster,
+  MapPinLimit,
+  PostcodeGeoJSON,
+  PostcodePolygonProps,
+} from '../utils/mapCluster';
 import type { PostcodeFreshness } from '../services/apiClient';
 import type {
   IsochroneBandProperties,
@@ -32,6 +43,7 @@ interface LondonMapProps {
   visibleBands: FeatureCollection<Polygon | MultiPolygon, IsochroneBandProperties>;
   matchedListings: MatchedListing[];
   showListings: boolean;
+  mapPinLimit?: MapPinLimit;
   showFreshness: boolean;
   freshnessPostcodes: PostcodeFreshness[];
   selectedListingId: string | null;
@@ -45,14 +57,6 @@ interface LondonMapProps {
   onHoverListing?: (listingId: string | null) => void;
   onBoundsChange?: (bounds: MapBounds) => void;
 }
-
-interface PostcodePolygonProps {
-  postcode: string;
-  lon: number;
-  lat: number;
-}
-
-type PostcodeGeoJSON = FeatureCollection<Polygon | MultiPolygon, PostcodePolygonProps>;
 
 let cachedPostcodeGeoJSON: PostcodeGeoJSON | null = null;
 
@@ -104,6 +108,7 @@ export function LondonMap({
   visibleBands,
   matchedListings,
   showListings,
+  mapPinLimit = DEFAULT_MAP_PIN_LIMIT,
   showFreshness,
   freshnessPostcodes,
   selectedListingId,
@@ -144,9 +149,13 @@ export function LondonMap({
     () => cachedPostcodeGeoJSON
   );
 
-  // Lazy-load London postcode district polygons the first time freshness view is toggled ON
+  // Load London postcode district polygons when freshness heatmap is ON or when
+  // the user selects a map pin limit above 200 (where postcode clustering can activate)
+  const needsPostcodeClustering =
+    showListings && (mapPinLimit === 0 || mapPinLimit > CLUSTER_TRIGGER_COUNT);
+
   useEffect(() => {
-    if (!showFreshness || postcodeShapes) return;
+    if ((!showFreshness && !needsPostcodeClustering) || postcodeShapes) return;
     let cancelled = false;
     fetch('/london-postcodes.geojson')
       .then((res) => (res.ok ? res.json() : null))
@@ -160,7 +169,12 @@ export function LondonMap({
     return () => {
       cancelled = true;
     };
-  }, [showFreshness, postcodeShapes]);
+  }, [showFreshness, needsPostcodeClustering, postcodeShapes]);
+
+  const postcodeIndex = useMemo(
+    () => (postcodeShapes ? buildPostcodeIndex(postcodeShapes) : null),
+    [postcodeShapes]
+  );
 
   const freshnessByPostcode = useMemo(() => {
     const m = new globalThis.Map<string, PostcodeFreshness>();
@@ -523,50 +537,52 @@ export function LondonMap({
     onInspectStation,
   ]);
 
-  // Bucket clustering zoom to 0.5-zoom steps so pinch/wheel zooming feels smooth without DOM thrashing
-  const clusterZoom = Math.round(zoom * 2) / 2;
+  // Bucket zoom smoothly so postcode clusters (when >200 pins in view) break up cleanly at street zoom
+  const isClusteredZoom = zoom < CLUSTER_BREAKUP_ZOOM;
 
   const clusteredPins = useMemo(() => {
     if (!showListings || matchedListings.length === 0) {
-      return { singles: [] as MatchedListing[], clusters: [] as MapCluster[], totalInView: 0, cappedCount: 0 };
+      return {
+        singles: [] as MatchedListing[],
+        clusters: [] as MapCluster[],
+        totalInView: 0,
+        shownCount: 0,
+        cappedCount: 0,
+      };
     }
     const pinned = new Set<string>();
     if (selectedListingId) pinned.add(selectedListingId);
     if (externalHoveredListingId) pinned.add(externalHoveredListingId);
     if (pinHoveredListingId) pinned.add(pinHoveredListingId);
-    return clusterListingsForMap(matchedListings, viewportBounds, clusterZoom, pinned);
+    return clusterListingsForMap(
+      matchedListings,
+      viewportBounds,
+      isClusteredZoom ? CLUSTER_BREAKUP_ZOOM - 1 : CLUSTER_BREAKUP_ZOOM,
+      pinned,
+      postcodeIndex,
+      mapPinLimit
+    );
   }, [
     showListings,
     matchedListings,
     viewportBounds,
-    clusterZoom,
+    isClusteredZoom,
     selectedListingId,
     externalHoveredListingId,
     pinHoveredListingId,
+    postcodeIndex,
+    mapPinLimit,
   ]);
 
   const handleClickCluster = (cluster: MapCluster) => {
     const map = mapRef.current;
     if (!map) return;
     setHoveredClusterId(null);
-    const [west, south, east, north] = cluster.bounds;
-    const spanLon = east - west;
-    const spanLat = north - south;
-    if (spanLon > 0.0015 || spanLat > 0.001) {
-      map.fitBounds(
-        [
-          [west, south],
-          [east, north],
-        ],
-        { padding: 90, maxZoom: 15.5, duration: 420 }
-      );
-    } else {
-      map.flyTo({
-        center: [cluster.lon, cluster.lat],
-        zoom: Math.min(15.5, Math.max(zoom + 2, 14.6)),
-        duration: 420,
-      });
-    }
+    map.flyTo({
+      center: [cluster.lon, cluster.lat],
+      zoom: Math.max(CLUSTER_BREAKUP_ZOOM + 0.4, Math.min(14.8, zoom + 1.8)),
+      duration: 420,
+    });
   };
 
   return (
@@ -594,19 +610,26 @@ export function LondonMap({
           clusteredPins.clusters.map((cluster) => {
             const bandColor = BAND_PALETTE[cluster.minBandIndex % BAND_PALETTE.length];
             const isClusterHovered = hoveredClusterId === cluster.id;
-            const unitLabel = cluster.isShortStay ? '/nt' : '';
-            const priceLabel =
-              cluster.minPrice > 0
-                ? `from £${cluster.minPrice.toLocaleString()}${unitLabel}`
-                : cluster.isShortStay
-                  ? 'stays'
-                  : 'rooms';
+            const unitLabel = cluster.isShortStay ? '/nt' : '/mo';
             const rangeLabel =
               cluster.minPrice > 0
                 ? cluster.maxPrice > cluster.minPrice
                   ? `£${cluster.minPrice.toLocaleString()}–£${cluster.maxPrice.toLocaleString()}${unitLabel}`
                   : `£${cluster.minPrice.toLocaleString()}${unitLabel}`
                 : 'Live price on click';
+            const sizeClass =
+              cluster.count >= 30
+                ? 'h-14 w-14'
+                : cluster.count >= 10
+                  ? 'h-12 w-12'
+                  : 'h-11 w-11';
+            const colorClass = cluster.isShortStay
+              ? isClusterHovered
+                ? 'scale-110 bg-indigo-700 text-white border-white ring-4 ring-indigo-500/35'
+                : 'bg-indigo-600/92 text-white border-white ring-4 ring-indigo-500/20 hover:scale-105 hover:bg-indigo-700'
+              : isClusterHovered
+                ? 'scale-110 bg-teal-800 text-white border-white ring-4 ring-teal-600/35'
+                : 'bg-teal-700/92 text-white border-white ring-4 ring-teal-600/20 hover:scale-105 hover:bg-teal-800';
 
             return (
               <Marker
@@ -618,10 +641,11 @@ export function LondonMap({
               >
                 <div className="relative flex flex-col items-center">
                   {isClusterHovered && (
-                    <div className="pointer-events-none absolute bottom-full left-1/2 z-40 mb-2 w-52 -translate-x-1/2 rounded-xl border border-slate-200/90 bg-white/98 px-3 py-2 text-left shadow-xl backdrop-blur-sm">
+                    <div className="pointer-events-none absolute bottom-full left-1/2 z-40 mb-2.5 w-52 -translate-x-1/2 rounded-xl border border-slate-200/90 bg-white/98 px-3 py-2 text-left shadow-xl backdrop-blur-sm">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-extrabold text-slate-900">
-                          {cluster.count} {cluster.isShortStay ? 'stays' : 'rentals'}
+                          {cluster.postcode} · {cluster.count}{' '}
+                          {cluster.isShortStay ? 'stays' : 'rentals'}
                         </span>
                         <span
                           className="rounded-full border px-1.5 py-0.5 text-[10px] font-semibold text-slate-800"
@@ -637,14 +661,14 @@ export function LondonMap({
                         {rangeLabel}
                       </div>
                       <div className="mt-1 text-[10px] font-semibold text-teal-700">
-                        Click to zoom in
+                        Click to view individual pins
                       </div>
                     </div>
                   )}
 
                   <button
                     type="button"
-                    aria-label={`${cluster.count} ${cluster.isShortStay ? 'stays' : 'rentals'}, ${priceLabel}, click to zoom in`}
+                    aria-label={`${cluster.postcode}: ${cluster.count} ${cluster.isShortStay ? 'stays' : 'rentals'}, ${rangeLabel}, click to zoom in`}
                     onMouseEnter={() => setHoveredClusterId(cluster.id)}
                     onMouseLeave={() =>
                       setHoveredClusterId((prev) => (prev === cluster.id ? null : prev))
@@ -657,21 +681,19 @@ export function LondonMap({
                       e.stopPropagation();
                       handleClickCluster(cluster);
                     }}
-                    className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold shadow-md transition-transform focus-visible:outline-2 focus-visible:outline-teal-700 ${
-                      isClusterHovered
-                        ? 'scale-110 border-slate-950 bg-slate-950 text-white'
-                        : 'border-slate-800/90 bg-slate-900/95 text-white hover:scale-105 hover:bg-slate-950'
-                    }`}
+                    className={`relative flex flex-col items-center justify-center rounded-full border-2 shadow-lg transition-transform focus-visible:outline-2 focus-visible:outline-teal-700 ${sizeClass} ${colorClass}`}
                   >
-                    <span
-                      className="h-2 w-2 shrink-0 rounded-full ring-1 ring-white/60"
-                      style={{ backgroundColor: bandColor.cssBorder }}
-                      aria-hidden="true"
-                    />
-                    <span className="font-mono font-extrabold tabular-nums">{cluster.count}</span>
-                    <span className="text-[10px] font-medium text-slate-200">{priceLabel}</span>
+                    <span className="font-mono text-xs font-extrabold leading-none tabular-nums">
+                      {cluster.count}
+                    </span>
+                    <span className="mt-0.5 text-[9px] font-bold uppercase leading-none tracking-tight opacity-90">
+                      {cluster.postcode}
+                    </span>
                     {cluster.hasSaved && (
-                      <span className="text-[9px] leading-none text-rose-400" aria-hidden="true">
+                      <span
+                        className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-rose-500 text-[9px] leading-none text-white shadow-xs"
+                        aria-hidden="true"
+                      >
                         ♥
                       </span>
                     )}
@@ -919,7 +941,7 @@ export function LondonMap({
           role="status"
           className="pointer-events-none absolute bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-full border border-slate-200/90 bg-white/95 px-3 py-1 text-[11px] font-semibold text-slate-700 shadow-md backdrop-blur-sm"
         >
-          Showing top {clusteredPins.singles.length} of {clusteredPins.totalInView} pins in view · zoom in to see more
+          Top {clusteredPins.shownCount} of {clusteredPins.totalInView.toLocaleString()} shown · hover list to preview others
         </div>
       )}
 
