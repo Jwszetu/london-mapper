@@ -803,8 +803,8 @@ export function LondonMap({
 
       {hoverInfo && (
         <div
-          className="pointer-events-none fixed z-40 max-w-xs -translate-x-1/2 -translate-y-full rounded-panel border border-line bg-surface px-3 py-2 shadow-popover"
-          style={{ left: hoverInfo.x, top: hoverInfo.y - 14 }}
+          className="pointer-events-none absolute z-40 max-w-xs -translate-x-1/2 -translate-y-[calc(100%+6px)] rounded-panel border border-line bg-surface px-3 py-2 shadow-popover"
+          style={{ left: hoverInfo.x, top: hoverInfo.y }}
         >
           <div className="flex items-center justify-between gap-3">
             <span className="text-xs font-bold text-ink">{hoverInfo.station.name}</span>
@@ -861,8 +861,8 @@ export function LondonMap({
 
       {showFreshness && hoveredFreshness && !hoverInfo && (
         <div
-          className="pointer-events-none fixed z-40 -translate-x-1/2 -translate-y-full rounded-panel border border-line bg-surface px-2.5 py-1.5 text-xs shadow-popover"
-          style={{ left: hoveredFreshness.x, top: hoveredFreshness.y - 12 }}
+          className="pointer-events-none absolute z-40 -translate-x-1/2 -translate-y-[calc(100%+6px)] rounded-panel border border-line bg-surface px-2.5 py-1.5 text-xs shadow-popover"
+          style={{ left: hoveredFreshness.x, top: hoveredFreshness.y }}
         >
           <div className="font-mono font-bold text-ink">{hoveredFreshness.item.postcode}</div>
           <div className="text-[11px] text-ink-muted">
