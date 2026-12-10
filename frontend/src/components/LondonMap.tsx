@@ -13,7 +13,6 @@ import { getListingPrice } from '../utils/listingFilter';
 import type { MapBounds } from '../utils/listingSort';
 import {
   buildSuperclusterIndex,
-  CLUSTER_TRIGGER_COUNT,
   computeMapMarkers,
   DEFAULT_MAP_PIN_LIMIT,
   SUPERCLUSTER_MAX_ZOOM,
@@ -63,6 +62,30 @@ interface PostcodePolygonProps {
 type PostcodeGeoJSON = FeatureCollection<Polygon | MultiPolygon, PostcodePolygonProps>;
 
 let cachedPostcodeGeoJSON: PostcodeGeoJSON | null = null;
+
+// OpenFreeMap Positron place layers whose font size scales up aggressively with zoom
+// (e.g. giant "London", "Westminster", "City of London" labels). Kept hidden so only
+// subtle neighbourhood labels (`label_other`) and our interactive overlays remain.
+const HIDDEN_BASEMAP_LABEL_LAYERS = [
+  'label_city_capital',
+  'label_city',
+  'label_town',
+  'label_village',
+  'label_state',
+  'label_country_1',
+  'label_country_2',
+  'label_country_3',
+] as const;
+
+function hideScalingBasemapPlaceLabels(map: MapRef | null) {
+  const glMap = map?.getMap();
+  if (!glMap) return;
+  for (const layerId of HIDDEN_BASEMAP_LABEL_LAYERS) {
+    if (glMap.getLayer(layerId)) {
+      glMap.setLayoutProperty(layerId, 'visibility', 'none');
+    }
+  }
+}
 
 function freshnessColor(lastSyncedAt?: string): [number, number, number, number] {
   if (!lastSyncedAt) return [148, 163, 184, 70]; // slate (never scanned)
@@ -128,18 +151,12 @@ export function LondonMap({
   onBoundsChange,
 }: LondonMapProps) {
   const mapRef = useRef<MapRef>(null);
-  // labelZoom / layoutZoom only update when the camera settles so pan/zoom does not
-  // thrash React state, remount DOM price pills, or rebuild every deck.gl layer.
-  const [labelZoom, setLabelZoom] = useState(11.6);
+  // layoutZoom only updates when the camera settles so pan/zoom does not
+  // thrash React state or remount DOM price pills.
   const [layoutZoom, setLayoutZoom] = useState(11.6);
   const [viewportBounds, setViewportBounds] = useState<MapBounds | null>(null);
   const [pinHoveredListingId, setPinHoveredListingId] = useState<string | null>(null);
   const [hoveredClusterId, setHoveredClusterId] = useState<string | null>(null);
-  const [dotHoverInfo, setDotHoverInfo] = useState<{
-    x: number;
-    y: number;
-    matched: MatchedListing;
-  } | null>(null);
   const [hoveredFreshness, setHoveredFreshness] = useState<{
     x: number;
     y: number;
@@ -159,7 +176,6 @@ export function LondonMap({
     const map = mapRef.current;
     if (!map) return;
     const z = map.getZoom();
-    setLabelZoom(z);
     // Quantize for pill/dot de-overlap so tiny zoom noise does not reshuffle markers
     setLayoutZoom(Math.round(z * 4) / 4);
 
@@ -192,13 +208,22 @@ export function LondonMap({
     onBoundsChange?.(next);
   };
 
+  const handleMapLoad = () => {
+    hideScalingBasemapPlaceLabels(mapRef.current);
+    syncViewport();
+  };
+
   const clearTransientMapHover = () => {
-    setDotHoverInfo(null);
     setHoveredClusterId(null);
     setPinHoveredListingId(null);
     setHoverInfo(null);
     setHoveredFreshness(null);
   };
+
+  // Ensure scaling basemap city/borough labels are also hidden after Vite HMR
+  useEffect(() => {
+    hideScalingBasemapPlaceLabels(mapRef.current);
+  }, []);
 
   // Recompute unobstructed viewport bounds whenever left or right sidebars open/close
   useEffect(() => {
@@ -224,20 +249,16 @@ export function LondonMap({
     };
   }, [showFreshness, postcodeShapes]);
 
-  // Build progressive Supercluster index only when user enables >200 pins (500 or All)
-  const needsSupercluster =
-    showListings && (mapPinLimit === 0 || mapPinLimit > CLUSTER_TRIGGER_COUNT);
-
+  // Build progressive Supercluster index whenever listings are displayed
   const superclusterIndex = useMemo(
-    () => (needsSupercluster ? buildSuperclusterIndex(matchedListings) : null),
-    [needsSupercluster, matchedListings]
+    () => (showListings ? buildSuperclusterIndex(matchedListings) : null),
+    [showListings, matchedListings]
   );
 
   const mapMarkers = useMemo(() => {
     if (!showListings || matchedListings.length === 0) {
       return {
         pills: [] as MatchedListing[],
-        dots: [] as MatchedListing[],
         clusters: [] as MapCluster[],
         totalInView: 0,
         shownCount: 0,
@@ -246,8 +267,6 @@ export function LondonMap({
     }
     const pinned = new Set<string>();
     if (selectedListingId) pinned.add(selectedListingId);
-    // List-panel hover may promote a capped/overlapped listing into a foreground pill.
-    // Map-dot hover must NOT pin (see scatterplot onHover) or pills/dots oscillate every frame.
     if (externalHoveredListingId) pinned.add(externalHoveredListingId);
     if (pinHoveredListingId) pinned.add(pinHoveredListingId);
     return computeMapMarkers(
@@ -393,6 +412,8 @@ export function LondonMap({
     return stations;
   }, [stations, isochrone.destination]);
 
+  const showFreshnessLabels = showFreshness && layoutZoom >= 10.6;
+
   const layers = useMemo(() => {
     // Disable depth testing/writing on all 2D overlay layers so deck.gl renders
     // in strict, glitch-free painter's order:
@@ -470,7 +491,7 @@ export function LondonMap({
               pickable: false,
               parameters: flat2DParams,
               getPosition: (d) => [d.lon, d.lat],
-              getText: (d) => (labelZoom >= 10.6 ? d.postcode : ''),
+              getText: (d) => (showFreshnessLabels ? d.postcode : ''),
               getSize: 10,
               getColor: [15, 23, 42, 215],
               fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
@@ -533,53 +554,6 @@ export function LondonMap({
         getColor: (d) => [d.color[0], d.color[1], d.color[2], 255],
       }),
 
-      ...(showListings && mapMarkers.dots.length > 0
-        ? [
-            new ScatterplotLayer<MatchedListing>({
-              id: 'secondary-listing-dots',
-              data: mapMarkers.dots,
-              pickable: true,
-              radiusUnits: 'pixels',
-              stroked: true,
-              parameters: flat2DParams,
-              getPosition: (d) => [d.listing.lon, d.listing.lat],
-              getRadius: (d) => {
-                if (dotHoverInfo?.matched.listing.id === d.listing.id) return 6.5;
-                return d.savedGroup ? 5.5 : 4.5;
-              },
-              getLineWidth: 1.5,
-              getFillColor: (d) => {
-                if (d.isGone) return [148, 163, 184, 150];
-                if (d.savedGroup) return [...hexToRgb(d.savedGroup.color), 225];
-                if (dotHoverInfo?.matched.listing.id === d.listing.id) return [15, 23, 42, 240];
-                const band = BAND_PALETTE[d.bandIndex % BAND_PALETTE.length];
-                return [band.stroke[0], band.stroke[1], band.stroke[2], 200];
-              },
-              getLineColor: [255, 255, 255, 235],
-              updateTriggers: {
-                getRadius: [dotHoverInfo?.matched.listing.id],
-                getFillColor: [dotHoverInfo?.matched.listing.id],
-              },
-              onHover: (info: PickingInfo<MatchedListing>) => {
-                // Tooltip only — do not call onHoverListing. Promoting the hovered
-                // listing into a DOM pill removes it from this layer and clears hover,
-                // which causes a visible flicker loop while the cursor stays still.
-                if (info.object) {
-                  setDotHoverInfo({ x: info.x, y: info.y, matched: info.object });
-                } else {
-                  setDotHoverInfo(null);
-                }
-              },
-              onClick: (info: PickingInfo<MatchedListing>) => {
-                if (info.object) {
-                  setDotHoverInfo(null);
-                  onSelectListing(info.object);
-                }
-              },
-            }),
-          ]
-        : []),
-
       new ScatterplotLayer<Station>({
         id: 'tube-stations',
         data: displayStations,
@@ -629,17 +603,16 @@ export function LondonMap({
 
       new TextLayer<Station>({
         id: 'station-labels',
-        data: displayStations,
+        data: displayStations.filter(
+          (d) =>
+            d.id === inspectedStationId ||
+            (d.id === hoveredStationId && hoverInfo === null)
+        ),
         pickable: false,
         parameters: flat2DParams,
         getPosition: (d) => [d.lon, d.lat],
-        getText: (d) => {
-          if (d.id === isochrone.destination.id || d.id === hoveredStationId) return d.name;
-          if (labelZoom >= 12.1) return d.name;
-          if (labelZoom >= 11.2 && d.lines.length >= 3) return d.name;
-          return '';
-        },
-        getSize: (d) => (d.id === isochrone.destination.id ? 13 : 11),
+        getText: (d) => d.name,
+        getSize: 11,
         getPixelOffset: [0, -14],
         getColor: (d) =>
           d.id === isochrone.destination.id
@@ -657,6 +630,7 @@ export function LondonMap({
     displayStations,
     visibleBands,
     showFreshness,
+    showFreshnessLabels,
     postcodeShapes,
     postcodeLabelPoints,
     freshnessByPostcode,
@@ -667,13 +641,9 @@ export function LondonMap({
     reachableMap,
     hoveredStationId,
     inspectedStationId,
-    labelZoom,
-    showListings,
-    mapMarkers.dots,
-    dotHoverInfo?.matched.listing.id,
+    hoverInfo,
     onHoverStation,
     onInspectStation,
-    onSelectListing,
   ]);
 
   const handleClickCluster = (cluster: MapCluster) => {
@@ -705,8 +675,8 @@ export function LondonMap({
         style={{ width: '100%', height: '100%' }}
         mapStyle="https://tiles.openfreemap.org/styles/positron"
         canvasContextAttributes={{ antialias: true }}
-        cursor={hoverInfo || dotHoverInfo ? 'pointer' : 'grab'}
-        onLoad={syncViewport}
+        cursor={hoverInfo ? 'pointer' : 'grab'}
+        onLoad={handleMapLoad}
         onMoveStart={clearTransientMapHover}
         onMoveEnd={syncViewport}
       >
@@ -728,7 +698,9 @@ export function LondonMap({
                 ? 'h-10 min-w-10 px-2.5 text-xs'
                 : cluster.count >= 30
                   ? 'h-9 min-w-9 px-2 text-xs'
-                  : 'h-8 min-w-8 px-1.5 text-[11px]';
+                  : cluster.count >= 10
+                    ? 'h-8 min-w-8 px-2 text-[11px]'
+                    : 'h-7 min-w-7 px-1.5 text-[11px]';
             const colorClass = isClusterHovered
               ? 'scale-105 bg-slate-900 text-white border-white shadow-md ring-2 ring-slate-900/20'
               : 'bg-slate-900/76 text-white/95 border-white/80 shadow-sm backdrop-blur-[3px] ring-1 ring-slate-900/12 hover:scale-105 hover:bg-slate-900/90 hover:border-white';
@@ -823,120 +795,36 @@ export function LondonMap({
                 ? `£${price} per night`
                 : `£${price} per month`;
 
+            const isNewActive = m.isNew && !m.isGone;
+            const newInsetShadow = isNewActive
+              ? groupColor || active
+                ? 'inset 0 0 0 2px rgb(52 211 153 / 0.95)'
+                : 'inset 0 0 0 2px rgb(16 185 129 / 0.9)'
+              : undefined;
+
             return (
               <Marker
                 key={m.listing.id}
                 longitude={m.listing.lon}
                 latitude={m.listing.lat}
                 anchor="bottom"
-                style={{ zIndex: active ? 40 : groupColor ? 22 : 10 }}
+                style={{ zIndex: isPinHovered ? 50 : active ? 40 : groupColor ? 22 : 10 }}
               >
-                <div className="relative flex flex-col items-center">
-                  {/* Hover preview card (Airbnb / Booking.com style) */}
-                  {isPinHovered && (
-                    <div className="pointer-events-none absolute bottom-full left-1/2 z-40 mb-2 w-64 -translate-x-1/2 rounded-xl border border-slate-200/90 bg-white/98 p-3 text-left shadow-xl backdrop-blur-sm">
-                      {(m.savedGroup || sourceTag) && (
-                        <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                          {sourceTag && (
-                            <span
-                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                m.listing.source === 'inside_airbnb'
-                                  ? 'bg-rose-50 text-rose-700'
-                                  : m.listing.source === 'nuitee'
-                                    ? 'bg-indigo-50 text-indigo-700'
-                                    : 'bg-slate-100 text-slate-700'
-                              }`}
-                            >
-                              {sourceTag}
-                            </span>
-                          )}
-                          {m.savedGroup && (
-                            <span
-                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
-                              style={{ backgroundColor: m.savedGroup.color }}
-                            >
-                              ♥ {m.savedGroup.name}
-                            </span>
-                          )}
-                          {m.savedNote && (
-                            <span className="truncate text-[10px] italic text-slate-500">
-                              {m.savedNote}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                      <div className="flex items-center justify-between gap-2">
-                        {isUnpricedHotel ? (
-                          <span className="text-xs font-extrabold text-indigo-700">
-                            {m.listing.starRating ? `${m.listing.starRating}★ Hotel` : 'Hotel'}
-                            <span className="ml-1 font-normal text-[10px] text-slate-500">
-                              · live price
-                            </span>
-                          </span>
-                        ) : (
-                          <span className="font-mono text-sm font-extrabold tabular-nums text-slate-900">
-                            £{price.toLocaleString()}
-                            <span className="ml-0.5 font-sans text-[10px] font-medium text-slate-500">
-                              {isShortStay ? '/nt' : '/mo'}
-                            </span>
-                          </span>
-                        )}
-                        <span
-                          className="rounded-full border px-1.5 py-0.5 text-[10px] font-semibold text-slate-800"
-                          style={{
-                            backgroundColor: bandColor.cssFill,
-                            borderColor: bandColor.cssBorder,
-                          }}
-                        >
-                          {m.bandLabel}
-                        </span>
-                      </div>
-                      <div className="mt-1 line-clamp-1 text-xs font-bold text-slate-900">
-                        {m.listing.title}
-                      </div>
-                      <div className="mt-0.5 text-[10px] font-medium text-slate-500">
-                        {isShortStay
-                          ? [
-                              m.listing.roomType,
-                              m.listing.rating ? `★ ${m.listing.rating.toFixed(1)}` : '',
-                              m.listing.area,
-                              m.listing.postcode,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')
-                          : [
-                              m.listing.roomType,
-                              m.listing.roomsInProperty ? `${m.listing.roomsInProperty} rooms` : '',
-                              m.listing.numFlatmates ? `${m.listing.numFlatmates} mates` : '',
-                              m.listing.area,
-                              m.listing.postcode,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ') + (m.listing.billsIncluded ? ' · Bills incl.' : '')}
-                      </div>
-                      {m.listing.description && (
-                        <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-slate-600">
-                          {m.listing.description}
-                        </p>
-                      )}
-                      <div className="mt-1.5 text-[10px] font-semibold text-teal-700">
-                        Click pin to view {isShortStay ? 'stay & live links' : 'listing'}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Price pill pin (colored by saved group when shortlisted/favourited) */}
+                <div
+                  className="relative flex flex-col items-center"
+                  onMouseEnter={() => {
+                    setPinHoveredListingId(m.listing.id);
+                    onHoverListing?.(m.listing.id);
+                  }}
+                  onMouseLeave={() => {
+                    setPinHoveredListingId((prev) => (prev === m.listing.id ? null : prev));
+                    onHoverListing?.(null);
+                  }}
+                >
+                  {/* Pin morphs smoothly on hover into the full detail view anchored to the same tip */}
                   <button
                     type="button"
-                    aria-label={`${m.listing.title}, ${pinAriaPrice}, ${m.bandLabel}${m.savedGroup ? `, saved in ${m.savedGroup.name}` : ''}`}
-                    onMouseEnter={() => {
-                      setPinHoveredListingId(m.listing.id);
-                      onHoverListing?.(m.listing.id);
-                    }}
-                    onMouseLeave={() => {
-                      setPinHoveredListingId((prev) => (prev === m.listing.id ? null : prev));
-                      onHoverListing?.(null);
-                    }}
+                    aria-label={`${m.listing.title}, ${pinAriaPrice}, ${m.bandLabel}${isNewActive ? ', new listing' : ''}${m.savedGroup ? `, saved in ${m.savedGroup.name}` : ''}`}
                     onFocus={() => {
                       setPinHoveredListingId(m.listing.id);
                       onHoverListing?.(m.listing.id);
@@ -950,77 +838,198 @@ export function LondonMap({
                       onSelectListing(m);
                     }}
                     style={
-                      groupColor && !m.isGone
-                        ? {
-                            backgroundColor: groupColor,
-                            borderColor: active ? '#0f172a' : groupColor,
-                            color: '#ffffff',
-                          }
-                        : undefined
+                      isPinHovered
+                        ? undefined
+                        : groupColor && !m.isGone
+                          ? {
+                              backgroundColor: groupColor,
+                              borderColor: active ? '#0f172a' : groupColor,
+                              color: '#ffffff',
+                              boxShadow: newInsetShadow,
+                            }
+                          : newInsetShadow
+                            ? { boxShadow: newInsetShadow }
+                            : undefined
                     }
-                    className={`group flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums shadow-sm transition-transform focus-visible:outline-2 focus-visible:outline-slate-700 ${
-                      m.isGone
-                        ? 'border-slate-300 bg-slate-100/90 text-slate-400 line-through opacity-75'
-                        : groupColor
-                          ? active
-                            ? 'scale-110 ring-2 ring-white shadow-md'
-                            : 'hover:scale-105'
-                          : active
-                            ? 'scale-110 border-slate-900 bg-slate-900 text-white shadow-md'
-                            : isUnpricedHotel
-                              ? 'border-slate-300/80 bg-white/95 text-slate-700 hover:scale-105 hover:border-slate-700 hover:text-slate-900'
-                              : 'border-slate-300/80 bg-white/96 text-slate-900 hover:scale-105 hover:border-slate-800'
-                    }`}
+                    className={
+                      isPinHovered
+                        ? `pin-card-grow block w-64 cursor-pointer rounded-2xl border bg-white/98 p-3 text-left shadow-xl backdrop-blur-sm focus-visible:outline-2 focus-visible:outline-slate-700 ${
+                            isNewActive ? 'border-emerald-300/95' : 'border-slate-200/95'
+                          }`
+                        : `group flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums shadow-sm transition-transform focus-visible:outline-2 focus-visible:outline-slate-700 ${
+                            m.isGone
+                              ? 'border-slate-300 bg-slate-100/90 text-slate-400 line-through opacity-75'
+                              : groupColor
+                                ? active
+                                  ? 'scale-110 ring-2 ring-white shadow-md'
+                                  : ''
+                                : active
+                                  ? 'scale-110 border-slate-900 bg-slate-900 text-white shadow-md'
+                                  : isNewActive
+                                    ? 'border-emerald-500/70 bg-white/96 text-slate-900'
+                                    : isUnpricedHotel
+                                      ? 'border-slate-300/80 bg-white/95 text-slate-700'
+                                      : 'border-slate-300/80 bg-white/96 text-slate-900'
+                          }`
+                    }
                   >
-                    {groupColor && !m.isGone ? (
-                      <span className="text-[10px] leading-none text-white" aria-hidden="true">
-                        ♥
-                      </span>
-                    ) : (
-                      <span
-                        className="h-2 w-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: m.isGone ? '#94a3b8' : bandColor.cssBorder }}
-                        aria-hidden="true"
-                      />
-                    )}
-                    {isUnpricedHotel ? (
-                      <span className="font-sans text-[10px] font-bold">
-                        Hotel{m.listing.starRating ? ` · ${m.listing.starRating}★` : ''}
-                      </span>
+                    {isPinHovered ? (
+                      <>
+                        {(isNewActive || m.savedGroup || sourceTag) && (
+                          <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                            {isNewActive && (
+                              <span className="inline-flex items-center rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                                New
+                              </span>
+                            )}
+                            {sourceTag && (
+                              <span
+                                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                  m.listing.source === 'inside_airbnb'
+                                    ? 'bg-rose-50 text-rose-700'
+                                    : m.listing.source === 'nuitee'
+                                      ? 'bg-indigo-50 text-indigo-700'
+                                      : 'bg-slate-100 text-slate-700'
+                                }`}
+                              >
+                                {sourceTag}
+                              </span>
+                            )}
+                            {m.savedGroup && (
+                              <span
+                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
+                                style={{ backgroundColor: m.savedGroup.color }}
+                              >
+                                ♥ {m.savedGroup.name}
+                              </span>
+                            )}
+                            {m.savedNote && (
+                              <span className="truncate text-[10px] italic text-slate-500">
+                                {m.savedNote}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between gap-2">
+                          {isUnpricedHotel ? (
+                            <span className="text-xs font-extrabold text-indigo-700">
+                              {m.listing.starRating ? `${m.listing.starRating}★ Hotel` : 'Hotel'}
+                              <span className="ml-1 font-normal text-[10px] text-slate-500">
+                                · live price
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="font-mono text-sm font-extrabold tabular-nums text-slate-900">
+                              £{price.toLocaleString()}
+                              <span className="ml-0.5 font-sans text-[10px] font-medium text-slate-500">
+                                {isShortStay ? '/nt' : '/mo'}
+                              </span>
+                              {m.isPriceDrop && !m.isGone && (
+                                <span
+                                  className="ml-1 text-[11px] font-bold text-emerald-600"
+                                  aria-label="Price drop"
+                                >
+                                  ↓
+                                </span>
+                              )}
+                            </span>
+                          )}
+                          <span
+                            className="rounded-full border px-1.5 py-0.5 text-[10px] font-semibold text-slate-800"
+                            style={{
+                              backgroundColor: bandColor.cssFill,
+                              borderColor: bandColor.cssBorder,
+                            }}
+                          >
+                            {m.bandLabel}
+                          </span>
+                        </div>
+                        <div className="mt-1 line-clamp-1 text-xs font-bold text-slate-900">
+                          {m.listing.title}
+                        </div>
+                        <div className="mt-0.5 text-[10px] font-medium text-slate-500">
+                          {isShortStay
+                            ? [
+                                m.listing.roomType,
+                                m.listing.rating ? `★ ${m.listing.rating.toFixed(1)}` : '',
+                                m.listing.area,
+                                m.listing.postcode,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')
+                            : [
+                                m.listing.roomType,
+                                m.listing.roomsInProperty
+                                  ? `${m.listing.roomsInProperty} rooms`
+                                  : '',
+                                m.listing.numFlatmates ? `${m.listing.numFlatmates} mates` : '',
+                                m.listing.area,
+                                m.listing.postcode,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ') + (m.listing.billsIncluded ? ' · Bills incl.' : '')}
+                        </div>
+                        {m.listing.description && (
+                          <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-slate-600">
+                            {m.listing.description}
+                          </p>
+                        )}
+                        <div className="mt-1.5 text-[10px] font-semibold text-teal-700">
+                          Click to view {isShortStay ? 'stay & live links' : 'listing'}
+                        </div>
+                      </>
                     ) : (
                       <>
-                        £{price.toLocaleString()}
-                        {isShortStay && (
-                          <span className="font-sans text-[9px] font-semibold opacity-75">/nt</span>
+                        {groupColor && !m.isGone ? (
+                          <span className="text-[10px] leading-none text-white" aria-hidden="true">
+                            ♥
+                          </span>
+                        ) : (
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: m.isGone ? '#94a3b8' : bandColor.cssBorder }}
+                            aria-hidden="true"
+                          />
+                        )}
+                        {isUnpricedHotel ? (
+                          <span className="font-sans text-[10px] font-bold">
+                            Hotel{m.listing.starRating ? ` · ${m.listing.starRating}★` : ''}
+                          </span>
+                        ) : (
+                          <>
+                            £{price.toLocaleString()}
+                            {isShortStay && (
+                              <span className="font-sans text-[9px] font-semibold opacity-75">
+                                /nt
+                              </span>
+                            )}
+                          </>
+                        )}
+                        {m.isPriceDrop && !m.isGone && (
+                          <span
+                            className={`text-[10px] font-bold ${groupColor ? 'text-white' : 'text-emerald-600'}`}
+                            aria-label="Price drop"
+                          >
+                            ↓
+                          </span>
                         )}
                       </>
-                    )}
-                    {m.isPriceDrop && !m.isGone && (
-                      <span
-                        className={`text-[10px] font-bold ${groupColor ? 'text-white' : 'text-emerald-600'}`}
-                        aria-label="Price drop"
-                      >
-                        ↓
-                      </span>
-                    )}
-                    {m.isNew && !m.isGone && !groupColor && (
-                      <span className="rounded bg-emerald-500 px-1 text-[8px] font-bold uppercase text-white">
-                        New
-                      </span>
                     )}
                   </button>
                   <span
                     style={
-                      groupColor && !m.isGone
+                      !isPinHovered && groupColor && !m.isGone
                         ? { borderTopColor: groupColor }
                         : undefined
                     }
                     className={`-mt-px h-0 w-0 border-x-[5px] border-t-[5px] border-x-transparent ${
-                      groupColor && !m.isGone
-                        ? ''
-                        : active
-                          ? 'border-t-slate-900'
-                          : 'border-t-white'
+                      isPinHovered
+                        ? 'border-t-white drop-shadow-xs'
+                        : groupColor && !m.isGone
+                          ? ''
+                          : active
+                            ? 'border-t-slate-900'
+                            : 'border-t-white'
                     }`}
                     aria-hidden="true"
                   />
@@ -1038,55 +1047,6 @@ export function LondonMap({
           Top {mapMarkers.shownCount} of {mapMarkers.totalInView.toLocaleString()} shown · hover list to preview others
         </div>
       )}
-
-      {dotHoverInfo && (() => {
-        const m = dotHoverInfo.matched;
-        const bandColor = BAND_PALETTE[m.bandIndex % BAND_PALETTE.length];
-        const isShortStay =
-          m.listing.category === 'short_stay' || m.listing.priceUnit === 'per_night';
-        const price = getListingPrice(m.listing);
-        const isUnpricedHotel = isShortStay && price === 0;
-        return (
-          <div
-            className="pointer-events-none fixed z-40 w-60 -translate-x-1/2 -translate-y-full rounded-xl border border-slate-200/90 bg-white/98 p-2.5 text-left shadow-xl backdrop-blur-sm"
-            style={{ left: dotHoverInfo.x, top: dotHoverInfo.y - 12 }}
-          >
-            <div className="flex items-center justify-between gap-2">
-              {isUnpricedHotel ? (
-                <span className="text-xs font-extrabold text-indigo-700">
-                  {m.listing.starRating ? `${m.listing.starRating}★ Hotel` : 'Hotel'}
-                  <span className="ml-1 font-normal text-[10px] text-slate-500">· live price</span>
-                </span>
-              ) : (
-                <span className="font-mono text-sm font-extrabold tabular-nums text-slate-900">
-                  £{price.toLocaleString()}
-                  <span className="ml-0.5 font-sans text-[10px] font-medium text-slate-500">
-                    {isShortStay ? '/nt' : '/mo'}
-                  </span>
-                </span>
-              )}
-              <span
-                className="rounded-full border px-1.5 py-0.5 text-[10px] font-semibold text-slate-800"
-                style={{
-                  backgroundColor: bandColor.cssFill,
-                  borderColor: bandColor.cssBorder,
-                }}
-              >
-                {m.bandLabel}
-              </span>
-            </div>
-            <div className="mt-1 line-clamp-1 text-xs font-bold text-slate-900">
-              {m.listing.title}
-            </div>
-            <div className="mt-0.5 text-[10px] font-medium text-slate-500">
-              {[m.listing.roomType, m.listing.area, m.listing.postcode].filter(Boolean).join(' · ')}
-            </div>
-            <div className="mt-1 text-[10px] font-semibold text-teal-700">
-              Click dot to view {isShortStay ? 'stay' : 'listing'}
-            </div>
-          </div>
-        );
-      })()}
 
       {hoverInfo && (
         <div
