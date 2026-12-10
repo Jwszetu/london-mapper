@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LocateFixed, Minus, Plus } from 'lucide-react';
 import Map, { Marker, useControl } from 'react-map-gl/maplibre';
 import type { MapRef } from 'react-map-gl/maplibre';
@@ -9,7 +9,6 @@ import type { PickingInfo } from '@deck.gl/core';
 import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
 import { BAND_PALETTE } from '../utils/isochroneBands';
 import type { MatchedListing } from '../utils/listingFilter';
-import { getListingPrice } from '../utils/listingFilter';
 import type { MapBounds } from '../utils/listingSort';
 import {
   buildSuperclusterIndex,
@@ -19,6 +18,7 @@ import {
 } from '../utils/mapCluster';
 import type { MapCluster, MapPinLimit } from '../utils/mapCluster';
 import type { PostcodeFreshness } from '../services/apiClient';
+import { ListingPinMarker } from './ListingPinMarker';
 import type {
   IsochroneBandProperties,
   IsochroneResponse,
@@ -218,6 +218,19 @@ export function LondonMap({
     setHoverInfo(null);
     setHoveredFreshness(null);
   };
+
+  const handlePinHoverChange = useCallback(
+    (listingId: string, hovered: boolean) => {
+      if (hovered) {
+        setPinHoveredListingId(listingId);
+        onHoverListing?.(listingId);
+      } else {
+        setPinHoveredListingId((prev) => (prev === listingId ? null : prev));
+        onHoverListing?.(null);
+      }
+    },
+    [onHoverListing]
+  );
 
   useEffect(() => {
     hideScalingBasemapPlaceLabels(mapRef.current);
@@ -766,266 +779,17 @@ export function LondonMap({
           })}
 
         {showListings &&
-          mapMarkers.pills.map((m) => {
-            const isPinHovered = pinHoveredListingId === m.listing.id;
-            const isListHovered = externalHoveredListingId === m.listing.id;
-            const isSelected = selectedListingId === m.listing.id;
-            const bandColor = BAND_PALETTE[m.bandIndex % BAND_PALETTE.length];
-            const active = isPinHovered || isListHovered || isSelected;
-            const groupColor = m.savedGroup?.color;
-            const isShortStay =
-              m.listing.category === 'short_stay' || m.listing.priceUnit === 'per_night';
-            const price = getListingPrice(m.listing);
-            const isUnpricedHotel = isShortStay && price === 0;
-            const sourceTag =
-              m.listing.source === 'inside_airbnb'
-                ? 'Airbnb'
-                : m.listing.source === 'nuitee'
-                  ? 'Hotel'
-                  : m.listing.source === 'clip'
-                    ? 'My Clip'
-                    : null;
-            const pinAriaPrice = isUnpricedHotel
-              ? `${m.listing.starRating ? `${m.listing.starRating}-star ` : ''}hotel, live price on click`
-              : isShortStay
-                ? `£${price} per night`
-                : `£${price} per month`;
-            const isNewActive = m.isNew && !m.isGone;
-            const newInsetShadow = isNewActive
-              ? groupColor || active
-                ? 'inset 0 0 0 2px #34d399'
-                : 'inset 0 0 0 2px var(--color-signal-new)'
-              : undefined;
-
-            return (
-              <Marker
-                key={m.listing.id}
-                longitude={m.listing.lon}
-                latitude={m.listing.lat}
-                anchor="bottom"
-                style={{ zIndex: isPinHovered ? 50 : active ? 40 : groupColor ? 22 : 10 }}
-              >
-                <div
-                  className="relative flex flex-col items-center"
-                  onMouseEnter={() => {
-                    setPinHoveredListingId(m.listing.id);
-                    onHoverListing?.(m.listing.id);
-                  }}
-                  onMouseLeave={() => {
-                    setPinHoveredListingId((prev) => (prev === m.listing.id ? null : prev));
-                    onHoverListing?.(null);
-                  }}
-                >
-                  {/* Roundel & Rail pin: stadium pill at rest, morphs upward on hover into 10px detail panel */}
-                  <button
-                    type="button"
-                    aria-label={`${m.listing.title}, ${pinAriaPrice}, ${m.bandLabel}${isNewActive ? ', new listing' : ''}${m.savedGroup ? `, saved in ${m.savedGroup.name}` : ''}`}
-                    onFocus={() => {
-                      setPinHoveredListingId(m.listing.id);
-                      onHoverListing?.(m.listing.id);
-                    }}
-                    onBlur={() => {
-                      setPinHoveredListingId((prev) => (prev === m.listing.id ? null : prev));
-                      onHoverListing?.(null);
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectListing(m);
-                    }}
-                    style={
-                      isPinHovered
-                        ? undefined
-                        : groupColor && !m.isGone
-                          ? {
-                              backgroundColor: groupColor,
-                              borderColor: active ? '#0f172a' : groupColor,
-                              color: '#ffffff',
-                              boxShadow: newInsetShadow,
-                            }
-                          : newInsetShadow
-                            ? { boxShadow: newInsetShadow }
-                            : undefined
-                    }
-                    className={
-                      isPinHovered
-                        ? `pin-card-grow block w-64 cursor-pointer rounded-panel border bg-surface p-3 text-left shadow-popover focus-visible:outline-2 focus-visible:outline-accent ${
-                            isNewActive ? 'border-signal-new/60' : 'border-line-strong'
-                          }`
-                        : `group flex cursor-pointer items-center gap-1 rounded-pin border px-2.5 py-0.5 font-mono text-[11px] font-bold tabular-nums shadow-floating transition-transform focus-visible:outline-2 focus-visible:outline-accent ${
-                            m.isGone
-                              ? 'border-line bg-surface-subtle text-ink-subtle line-through opacity-75'
-                              : groupColor
-                                ? active
-                                  ? 'scale-110 ring-2 ring-surface'
-                                  : ''
-                                : active
-                                  ? 'scale-110 border-accent bg-accent text-accent-ink'
-                                  : isNewActive
-                                    ? 'border-signal-new bg-surface text-ink'
-                                    : isUnpricedHotel
-                                      ? 'border-line-strong bg-surface text-ink-muted'
-                                      : 'border-line-strong bg-surface text-ink'
-                          }`
-                    }
-                  >
-                    {isPinHovered ? (
-                      <>
-                        {(isNewActive || m.savedGroup || sourceTag) && (
-                          <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                            {isNewActive && (
-                              <span className="inline-flex items-center rounded-pin bg-signal-new px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
-                                New
-                              </span>
-                            )}
-                            {sourceTag && (
-                              <span className="inline-flex items-center rounded-pin border border-line bg-surface-subtle px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
-                                {sourceTag}
-                              </span>
-                            )}
-                            {m.savedGroup && (
-                              <span
-                                className="inline-flex items-center gap-1 rounded-pin px-2 py-0.5 text-[10px] font-bold text-white"
-                                style={{ backgroundColor: m.savedGroup.color }}
-                              >
-                                ♥ {m.savedGroup.name}
-                              </span>
-                            )}
-                            {m.savedNote && (
-                              <span className="truncate text-[10px] italic text-ink-subtle">
-                                {m.savedNote}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                        <div className="flex items-center justify-between gap-2">
-                          {isUnpricedHotel ? (
-                            <span className="text-xs font-bold text-accent">
-                              {m.listing.starRating ? `${m.listing.starRating}★ Hotel` : 'Hotel'}
-                              <span className="ml-1 font-normal text-[10px] text-ink-subtle">
-                                · live price
-                              </span>
-                            </span>
-                          ) : (
-                            <span className="font-mono text-sm font-bold tabular-nums text-ink">
-                              £{price.toLocaleString()}
-                              <span className="ml-0.5 font-sans text-[10px] font-medium text-ink-muted">
-                                {isShortStay ? '/nt' : '/mo'}
-                              </span>
-                              {m.isPriceDrop && !m.isGone && (
-                                <span
-                                  className="ml-1 text-[11px] font-bold text-signal-new"
-                                  aria-label="Price drop"
-                                >
-                                  ↓
-                                </span>
-                              )}
-                            </span>
-                          )}
-                          <span
-                            className="rounded-pin border px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink"
-                            style={{
-                              backgroundColor: bandColor.cssFill,
-                              borderColor: bandColor.cssBorder,
-                            }}
-                          >
-                            {m.bandLabel}
-                          </span>
-                        </div>
-                        <div className="mt-1 line-clamp-1 text-xs font-semibold text-ink">
-                          {m.listing.title}
-                        </div>
-                        <div className="mt-0.5 text-[10px] font-medium text-ink-muted">
-                          {isShortStay
-                            ? [
-                                m.listing.roomType,
-                                m.listing.rating ? `★ ${m.listing.rating.toFixed(1)}` : '',
-                                m.listing.area,
-                                m.listing.postcode,
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')
-                            : [
-                                m.listing.roomType,
-                                m.listing.roomsInProperty
-                                  ? `${m.listing.roomsInProperty} rooms`
-                                  : '',
-                                m.listing.numFlatmates ? `${m.listing.numFlatmates} mates` : '',
-                                m.listing.area,
-                                m.listing.postcode,
-                              ]
-                                .filter(Boolean)
-                                .join(' · ') + (m.listing.billsIncluded ? ' · Bills incl.' : '')}
-                        </div>
-                        {m.listing.description && (
-                          <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-ink-muted">
-                            {m.listing.description}
-                          </p>
-                        )}
-                        <div className="mt-1.5 text-[10px] font-semibold text-accent">
-                          Click to view {isShortStay ? 'stay & live links' : 'listing'}
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        {groupColor && !m.isGone ? (
-                          <span className="text-[10px] leading-none text-white" aria-hidden="true">
-                            ♥
-                          </span>
-                        ) : (
-                          <span
-                            className="h-2 w-2 shrink-0 rounded-full"
-                            style={{ backgroundColor: m.isGone ? '#94a3b8' : bandColor.cssBorder }}
-                            aria-hidden="true"
-                          />
-                        )}
-                        {isUnpricedHotel ? (
-                          <span className="font-sans text-[10px] font-bold">
-                            Hotel{m.listing.starRating ? ` · ${m.listing.starRating}★` : ''}
-                          </span>
-                        ) : (
-                          <>
-                            £{price.toLocaleString()}
-                            {isShortStay && (
-                              <span className="font-sans text-[9px] font-semibold opacity-75">
-                                /nt
-                              </span>
-                            )}
-                          </>
-                        )}
-                        {m.isPriceDrop && !m.isGone && (
-                          <span
-                            className={`text-[10px] font-bold ${groupColor || active ? 'text-white' : 'text-signal-new'}`}
-                            aria-label="Price drop"
-                          >
-                            ↓
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </button>
-                  <span
-                    style={
-                      !isPinHovered && groupColor && !m.isGone
-                        ? { borderTopColor: groupColor }
-                        : undefined
-                    }
-                    className={`-mt-px h-0 w-0 border-x-[5px] border-t-[5px] border-x-transparent ${
-                      isPinHovered
-                        ? 'border-t-surface drop-shadow-xs'
-                        : groupColor && !m.isGone
-                          ? ''
-                          : active
-                            ? 'border-t-accent'
-                            : isNewActive
-                              ? 'border-t-signal-new'
-                              : 'border-t-surface'
-                    }`}
-                    aria-hidden="true"
-                  />
-                </div>
-              </Marker>
-            );
-          })}
+          mapMarkers.pills.map((m) => (
+            <ListingPinMarker
+              key={m.listing.id}
+              matched={m}
+              isPinHovered={pinHoveredListingId === m.listing.id}
+              isListHovered={externalHoveredListingId === m.listing.id}
+              isSelected={selectedListingId === m.listing.id}
+              onPinHoverChange={handlePinHoverChange}
+              onSelect={onSelectListing}
+            />
+          ))}
       </Map>
 
       {showListings && mapMarkers.cappedCount > 0 && (
