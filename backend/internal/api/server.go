@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"london-mapper/backend/internal/config"
+	"london-mapper/backend/internal/geo"
 	"london-mapper/backend/internal/geocode"
 	"london-mapper/backend/internal/google"
 	"london-mapper/backend/internal/listings"
@@ -405,10 +406,14 @@ func (s *Server) handleDrilldown(w http.ResponseWriter, r *http.Request) {
 		Journeys []struct {
 			Duration int `json:"duration"`
 			Legs     []struct {
-				Duration    int `json:"duration"`
-				Distance    float64 `json:"distance"`
-				Mode        struct{ ID string `json:"id"` } `json:"mode"`
-				Instruction struct{ Summary string `json:"summary"` } `json:"instruction"`
+				Duration int     `json:"duration"`
+				Distance float64 `json:"distance"`
+				Mode     struct {
+					ID string `json:"id"`
+				} `json:"mode"`
+				Instruction struct {
+					Summary string `json:"summary"`
+				} `json:"instruction"`
 				RouteOptions []struct {
 					Name string `json:"name"`
 				} `json:"routeOptions"`
@@ -800,6 +805,7 @@ func (s *Server) handleListListings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	annotateListingPins(items)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"category": category,
 		"listings": items,
@@ -1146,6 +1152,7 @@ func (s *Server) handleCreateUserClip(w http.ResponseWriter, r *http.Request) {
 	}
 
 	saved, _, _ := s.store.GetListingByIDForUser(clipID, u.ID)
+	saved.PinLon, saved.PinLat = geo.PlacePin(saved.ID, saved.Lon, saved.Lat)
 	writeJSON(w, http.StatusCreated, map[string]any{"listing": saved})
 }
 
@@ -1303,6 +1310,7 @@ func (s *Server) handleScrapeSpareRoom(w http.ResponseWriter, r *http.Request) {
 	}
 
 	all, _ := s.store.ListListings(0, 0)
+	annotateListingPins(all)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"fetchedCards":    res.FetchedCards,
 		"newSaved":        saved,
@@ -1329,6 +1337,7 @@ func (s *Server) handleSeedListings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	all, _ := s.store.ListListings(0, 0)
+	annotateListingPins(all)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"seeded":   seeded,
 		"total":    len(all),
@@ -1348,6 +1357,12 @@ func (s *Server) handleClearListings(w http.ResponseWriter, r *http.Request) {
 		"total":    0,
 		"listings": []store.Listing{},
 	})
+}
+
+func annotateListingPins(items []store.Listing) {
+	for i := range items {
+		items[i].PinLon, items[i].PinLat = geo.PlacePin(items[i].ID, items[i].Lon, items[i].Lat)
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

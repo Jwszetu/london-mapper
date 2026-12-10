@@ -47,6 +47,8 @@ type Listing struct {
 	Postcode        string  `json:"postcode"`
 	Lat             float64 `json:"lat"`
 	Lon             float64 `json:"lon"`
+	PinLat          float64 `json:"pinLat,omitempty"`
+	PinLon          float64 `json:"pinLon,omitempty"`
 	URL             string  `json:"url"`
 	ImageURL        string  `json:"imageUrl,omitempty"`
 	AvailableFrom   string  `json:"availableFrom,omitempty"`
