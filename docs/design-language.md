@@ -72,7 +72,7 @@ Isochrone rings use a calibrated, non-additive 8-step ramp tuned to stay distinc
 
 ### Map Marker Behaviour
 
-- **Clusters:** Pure circular `bg-accent` (`#003688`) badges with a crisp `2px` white border (`h-7` / `h-8` / `h-9` / `h-10` by count), showing the count in tabular numerals and a rose dot if any listing inside is saved.
+- **Clusters:** Pure circular `bg-accent` (`#003688`) badges with a crisp `2px` white border (`h-8` / `h-9` / `h-10` by count), only formed for **10+ listings** (pockets under 10 are always split into individual price pins). Shows the count in tabular numerals and a rose dot if any listing inside is saved.
 - **Resting price pins:** Stadium pills (`rounded-pin`) on optical white (`bg-surface`) with a commute-band color dot, tabular price, optional `↓` price-drop mark, and a `2px` inset `signal-new` border for new listings (no `New` text chip on the resting pin).
 - **Hover-grown pin:** Hovering or focusing a pin smoothly expands the pin itself upward from its bottom pointer tip into a `rounded-panel` (`10px`) detail card (`w-64`), displaying the `New` badge, source/saved tags, price, band pill, title, metadata, and excerpt. Clicking anywhere on the grown card opens the full listing modal.
 

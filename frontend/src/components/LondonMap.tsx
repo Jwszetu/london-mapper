@@ -696,9 +696,7 @@ export function LondonMap({
                 ? 'h-10 min-w-10 px-2.5 text-xs'
                 : cluster.count >= 30
                   ? 'h-9 min-w-9 px-2 text-xs'
-                  : cluster.count >= 10
-                    ? 'h-8 min-w-8 px-2 text-[11px]'
-                    : 'h-7 min-w-7 px-1.5 text-[11px]';
+                  : 'h-8 min-w-8 px-2 text-[11px]';
             const colorClass = isClusterHovered
               ? 'scale-105 bg-accent-hover text-accent-ink border-surface shadow-popover ring-2 ring-accent/25'
               : 'bg-accent text-accent-ink border-surface shadow-floating hover:scale-105 hover:bg-accent-hover';

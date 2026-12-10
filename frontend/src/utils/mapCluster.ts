@@ -38,9 +38,9 @@ export const MAP_PIN_LIMIT_OPTIONS: { value: MapPinLimit; label: string }[] = [
 ];
 
 export const DEFAULT_MAP_PIN_LIMIT: MapPinLimit = 200;
+export const MIN_CLUSTER_POINTS = 10;
 export const SUPERCLUSTER_MAX_ZOOM = 15;
 const SUPERCLUSTER_RADIUS = 56;
-const MIN_CLUSTER_POINTS = 2;
 
 interface LeafPointProps {
   listingId: string;
@@ -211,6 +211,20 @@ export function computeMapMarkers(
       | LeafPointProps;
 
     if ('cluster' in props && props.cluster) {
+      // Never render a cluster smaller than MIN_CLUSTER_POINTS (10) — split it out as individual pins
+      if (props.point_count < MIN_CLUSTER_POINTS) {
+        const leaves = activeBundle.index.getLeaves(props.cluster_id, MIN_CLUSTER_POINTS);
+        for (const leafFeature of leaves) {
+          const leafProps = leafFeature.properties as LeafPointProps;
+          const leaf = activeBundle.byId.get(leafProps.listingId);
+          if (leaf && !seenPillIds.has(leaf.listing.id)) {
+            seenPillIds.add(leaf.listing.id);
+            pills.push(leaf);
+          }
+        }
+        continue;
+      }
+
       let expansionZoom = Math.min(SUPERCLUSTER_MAX_ZOOM, Math.floor(zoom) + 2);
       try {
         expansionZoom = Math.min(
