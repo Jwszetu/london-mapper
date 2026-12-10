@@ -27,8 +27,20 @@ export const ListingPinMarker = memo(function ListingPinMarker({
     m.listing.category === 'short_stay' || m.listing.priceUnit === 'per_night';
   const price = getListingPrice(m.listing);
   const isUnpricedHotel = isShortStay && price === 0;
+  const hasGuestRating = m.listing.rating != null && m.listing.rating > 0;
+  const hotelRatingLabel = hasGuestRating
+    ? `${m.listing.rating!.toFixed(1)}★`
+    : m.listing.starRating
+      ? `${m.listing.starRating}★`
+      : null;
   const pinAriaPrice = isUnpricedHotel
-    ? `${m.listing.starRating ? `${m.listing.starRating}-star ` : ''}hotel, live price on click`
+    ? `${
+        hasGuestRating
+          ? `rated ${m.listing.rating!.toFixed(1)} out of 5, `
+          : m.listing.starRating
+            ? `${m.listing.starRating}-star `
+            : ''
+      }hotel, live price on click`
     : isShortStay
       ? `£${price} per night`
       : `£${price} per month`;
@@ -116,8 +128,8 @@ export const ListingPinMarker = memo(function ListingPinMarker({
               />
             )}
             {isUnpricedHotel ? (
-              <span className="font-sans text-[10px] font-bold">
-                Hotel{m.listing.starRating ? ` · ${m.listing.starRating}★` : ''}
+              <span className="font-sans text-[10px] font-bold tabular-nums">
+                Hotel{hotelRatingLabel ? ` · ${hotelRatingLabel}` : ''}
               </span>
             ) : (
               <>
