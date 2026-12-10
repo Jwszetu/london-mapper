@@ -312,7 +312,7 @@ export function ListingModal({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      className="listing-dialog m-auto max-h-[90vh] w-[min(94vw,42rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl"
+      className="listing-dialog m-auto max-h-[90vh] w-[min(94vw,42rem)] overflow-hidden rounded-panel border border-line bg-surface p-0 text-ink shadow-popover"
       {...({ closedby: 'any' } as Record<string, string>)}
     >
       {listing && matched && (
@@ -323,7 +323,7 @@ export function ListingModal({
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-700">
                   {isShortStay ? (
-                    <BedDouble className="h-3 w-3 text-indigo-600" aria-hidden="true" />
+                    <BedDouble className="h-3 w-3 text-accent" aria-hidden="true" />
                   ) : (
                     <Home className="h-3 w-3 text-slate-500" aria-hidden="true" />
                   )}
@@ -342,7 +342,7 @@ export function ListingModal({
                   {matched.bandLabel} to {destinationName}
                 </span>
                 {matched.isNew && (
-                  <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+                  <span className="rounded-full bg-signal-new px-2 py-0.5 text-[10px] font-bold uppercase text-white">
                     New
                   </span>
                 )}
@@ -386,7 +386,7 @@ export function ListingModal({
                 type="submit"
                 autoFocus
                 aria-label="Close listing details"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-teal-700"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-accent"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -407,14 +407,14 @@ export function ListingModal({
                     <span className="text-xs font-medium text-slate-500">/ night</span>
                   </div>
                   {tripNights > 1 && (
-                    <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-800">
+                    <span className="rounded-full bg-accent-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-accent">
                       ≈ £{(displayPrice * tripNights).toLocaleString()} for {tripNights} nights
                     </span>
                   )}
                 </div>
               ) : (
                 <div className="flex items-baseline gap-2">
-                  <span className="text-base font-bold text-indigo-900">
+                  <span className="text-base font-bold text-accent">
                     Live price on click
                   </span>
                   <span className="text-xs text-slate-500">
@@ -434,7 +434,7 @@ export function ListingModal({
             {isShortStay ? (
               <div className="flex items-center gap-1.5">
                 {listing.starRating ? (
-                  <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-800">
+                  <span className="rounded-full border border-accent-border bg-accent-soft px-2.5 py-1 text-[11px] font-semibold text-accent">
                     {listing.starRating}-star hotel
                   </span>
                 ) : null}
@@ -479,7 +479,7 @@ export function ListingModal({
                   onClose();
                   onRequestAuth('Sign in to save listings and organise them into groups.');
                 }}
-                className="rounded-lg bg-teal-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-teal-800"
+                className="rounded-lg bg-accent px-2.5 py-1 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
               >
                 Sign in
               </button>
@@ -510,7 +510,7 @@ export function ListingModal({
                           ? { backgroundColor: g.color, borderColor: g.color, color: '#ffffff' }
                           : { borderColor: `${g.color}55` }
                       }
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-2 focus-visible:outline-accent ${
                         isAssigned ? 'shadow-xs' : 'bg-white text-slate-700 hover:bg-slate-50'
                       }`}
                     >
@@ -542,7 +542,7 @@ export function ListingModal({
                       }
                     }}
                     placeholder="Add a note (e.g. Messaged landlord, Viewing Thu 6pm)…"
-                    className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-800 placeholder:text-slate-400 focus:border-teal-600 focus:bg-white focus:outline-none"
+                    className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-800 placeholder:text-slate-400 focus:border-accent focus:bg-white focus:outline-none"
                   />
                 </div>
               )}
@@ -599,7 +599,7 @@ export function ListingModal({
                         aria-current={idx === photoIdx ? 'true' : undefined}
                         className={`h-12 w-16 shrink-0 overflow-hidden rounded-lg border-2 transition ${
                           idx === photoIdx
-                            ? 'border-teal-700 opacity-100'
+                            ? 'border-accent opacity-100'
                             : 'border-transparent opacity-65 hover:opacity-100'
                         }`}
                       >
@@ -688,7 +688,7 @@ export function ListingModal({
             {listing.nearestStation && (
               <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5">
                 <div className="flex items-center gap-2 text-xs text-slate-700">
-                  <TrainFront className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                  <TrainFront className="h-4 w-4 text-accent" aria-hidden="true" />
                   <span>
                     Nearest station: <strong className="text-slate-900">{listing.nearestStation}</strong>
                   </span>
@@ -700,7 +700,7 @@ export function ListingModal({
                       dialogRef.current?.close();
                       onInspectNearestStation(listing.nearestStation!);
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-teal-800 shadow-2xs ring-1 ring-slate-200 transition hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-teal-700"
+                    className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-accent shadow-surface ring-1 ring-line transition hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-accent"
                   >
                     <Navigation className="h-3 w-3" aria-hidden="true" />
                     Check route
@@ -716,7 +716,7 @@ export function ListingModal({
                   Description
                 </h2>
                 {loadingDetails && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-teal-700">
+                  <span className="inline-flex items-center gap-1 text-[11px] text-accent">
                     <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
                     Loading full advert…
                   </span>
@@ -795,7 +795,7 @@ export function ListingModal({
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label={link.ariaLabel}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-xs transition focus-visible:outline-2 focus-visible:outline-indigo-600 ${link.accentClass}`}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-xs transition focus-visible:outline-2 focus-visible:outline-accent ${link.accentClass}`}
                   >
                     {link.label}
                     <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -806,7 +806,7 @@ export function ListingModal({
                   href={listing.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-teal-700"
+                  className="inline-flex items-center gap-1.5 rounded-control bg-accent px-4 py-2 text-xs font-semibold text-accent-ink shadow-surface transition hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-accent"
                 >
                   Open on {sourceLabel}
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -833,7 +833,7 @@ export function ListingModal({
             <form method="dialog">
               <button
                 type="submit"
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-teal-700"
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-accent"
               >
                 Close
               </button>

@@ -12,16 +12,16 @@ interface ListingCardProps {
   onSelect: (matched: MatchedListing) => void;
 }
 
-function sourceBadgeMeta(source: string): { label: string; className: string } | null {
+function sourceBadgeMeta(source: string): { label: string } | null {
   switch (source) {
     case 'inside_airbnb':
-      return { label: 'Airbnb', className: 'bg-rose-50 text-rose-700 border-rose-200/80' };
+      return { label: 'Airbnb' };
     case 'nuitee':
-      return { label: 'Hotel', className: 'bg-indigo-50 text-indigo-700 border-indigo-200/80' };
+      return { label: 'Hotel' };
     case 'clip':
-      return { label: 'My Clip', className: 'bg-slate-100 text-slate-700 border-slate-200' };
+      return { label: 'My Clip' };
     case 'spareroom':
-      return { label: 'SpareRoom', className: 'bg-teal-50 text-teal-800 border-teal-200/80' };
+      return { label: 'SpareRoom' };
     default:
       return null;
   }
@@ -62,18 +62,18 @@ export function ListingCard({
         onFocus={() => onHover(listing.id)}
         onBlur={() => onHover(null)}
         onClick={() => onSelect(matched)}
-        className={`group flex w-full gap-3 rounded-xl border p-2.5 text-left transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+        className={`group flex w-full gap-3 rounded-panel border p-2.5 text-left transition focus-visible:outline-2 focus-visible:outline-accent ${
           isGone ? 'opacity-65' : ''
         } ${
           isSelected
-            ? 'border-teal-600 bg-teal-50/40 ring-1 ring-teal-600/30'
+            ? 'border-accent bg-accent-soft/60 ring-1 ring-accent/25'
             : isHovered
-              ? 'border-slate-400 bg-slate-50/90 shadow-xs'
-              : 'border-slate-200/90 bg-white hover:border-slate-300 hover:bg-slate-50/50'
+              ? 'border-line-strong bg-surface shadow-surface'
+              : 'border-line bg-surface hover:border-line-strong'
         }`}
       >
         {/* Thumbnail */}
-        <div className="relative h-22 w-24 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+        <div className="relative h-22 w-24 shrink-0 overflow-hidden rounded-control bg-surface-subtle">
           {thumb ? (
             <img
               src={thumb}
@@ -84,7 +84,7 @@ export function ListingCard({
               className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
             />
           ) : (
-            <div className="flex h-full w-full items-center justify-center text-slate-300">
+            <div className="flex h-full w-full items-center justify-center text-ink-subtle/50">
               {isShortStay ? (
                 <BedDouble className="h-6 w-6" aria-hidden="true" />
               ) : (
@@ -96,14 +96,14 @@ export function ListingCard({
           {/* Top-left quick badge on image */}
           {savedGroup ? (
             <span
-              className="absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-bold text-white shadow-xs"
+              className="absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-pin px-1.5 py-0.5 text-[9px] font-bold text-white shadow-surface"
               style={{ backgroundColor: savedGroup.color }}
               title={`Saved in ${savedGroup.name}`}
             >
               <Heart className="h-2.5 w-2.5 fill-white" aria-hidden="true" />
             </span>
           ) : isNew && !isGone ? (
-            <span className="absolute left-1.5 top-1.5 rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white shadow-xs">
+            <span className="absolute left-1.5 top-1.5 rounded-pin bg-signal-new px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white shadow-surface">
               New
             </span>
           ) : null}
@@ -116,36 +116,35 @@ export function ListingCard({
             <div className="flex items-center justify-between gap-1.5">
               <div className="flex items-baseline gap-1">
                 {isUnpricedHotel ? (
-                  <span className="text-xs font-bold text-indigo-700">
+                  <span className="text-xs font-bold text-accent">
                     Check live rate
                   </span>
                 ) : (
                   <>
                     <span
-                      className={`font-mono text-sm font-extrabold tabular-nums ${
-                        isGone ? 'text-slate-400 line-through' : 'text-slate-900'
+                      className={`font-mono text-sm font-bold tabular-nums ${
+                        isGone ? 'text-ink-subtle line-through' : 'text-ink'
                       }`}
                     >
                       £{price.toLocaleString()}
                     </span>
-                    <span className="text-[10px] font-medium text-slate-500">
+                    <span className="text-[10px] font-medium text-ink-muted">
                       {isShortStay ? '/nt' : 'pcm'}
                     </span>
                   </>
                 )}
                 {isPriceDrop && !isGone && (
-                  <span className="rounded bg-emerald-50 px-1 text-[9px] font-bold text-emerald-700">
+                  <span className="rounded-pin bg-signal-new-soft px-1.5 py-0.25 text-[9px] font-bold text-signal-new">
                     ↓ Drop
                   </span>
                 )}
               </div>
 
               <span
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums"
+                className="inline-flex shrink-0 items-center gap-1 rounded-pin border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-ink"
                 style={{
                   backgroundColor: bandColor.cssFill,
                   borderColor: bandColor.cssBorder,
-                  color: '#0f172a',
                 }}
               >
                 {bandLabel}
@@ -153,44 +152,42 @@ export function ListingCard({
             </div>
 
             {/* Title */}
-            <h3 className="mt-1 line-clamp-2 text-xs font-semibold leading-snug text-slate-800 group-hover:text-slate-950">
+            <h3 className="mt-1 line-clamp-2 text-xs font-semibold leading-snug text-ink">
               {listing.title}
             </h3>
           </div>
 
           {/* Footer metadata */}
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-slate-500">
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-ink-muted">
             {locationText && (
               <span className="inline-flex min-w-0 items-center gap-0.5 truncate">
-                <MapPin className="h-2.5 w-2.5 shrink-0 text-slate-400" aria-hidden="true" />
+                <MapPin className="h-2.5 w-2.5 shrink-0 text-ink-subtle" aria-hidden="true" />
                 <span className="truncate">{locationText}</span>
               </span>
             )}
 
             {isShortStay && listing.rating != null && listing.rating > 0 && (
-              <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-amber-700">
-                <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-500" aria-hidden="true" />
+              <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-ink">
+                <Star className="h-2.5 w-2.5 fill-signal-warn text-signal-warn" aria-hidden="true" />
                 {listing.rating.toFixed(1)}
               </span>
             )}
 
             {isShortStay && listing.starRating != null && listing.starRating > 0 && !listing.rating && (
-              <span className="shrink-0 font-semibold text-indigo-700">
+              <span className="shrink-0 font-semibold text-accent">
                 {listing.starRating}★ hotel
               </span>
             )}
 
             {!isShortStay && listing.billsIncluded && (
-              <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-emerald-700">
+              <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-signal-new">
                 <CheckCircle2 className="h-2.5 w-2.5" aria-hidden="true" />
                 Bills incl.
               </span>
             )}
 
             {sourceBadge && (
-              <span
-                className={`ml-auto shrink-0 rounded border px-1.5 py-0.25 text-[9px] font-semibold ${sourceBadge.className}`}
-              >
+              <span className="ml-auto shrink-0 rounded-pin border border-line bg-surface-subtle px-1.5 py-0.25 text-[9px] font-semibold text-ink-muted">
                 {sourceBadge.label}
               </span>
             )}

@@ -135,7 +135,7 @@ export function StationAutocomplete({
       {!compact && (
         <label
           htmlFor={inputId}
-          className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500"
+          className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-ink-subtle"
         >
           Destination (Station, Address, or Postcode)
         </label>
@@ -143,7 +143,7 @@ export function StationAutocomplete({
 
       <div className="relative flex items-center">
         <Search
-          className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400"
+          className="pointer-events-none absolute left-3 h-4 w-4 text-ink-subtle"
           aria-hidden="true"
         />
         <input
@@ -169,7 +169,7 @@ export function StationAutocomplete({
           }}
           onKeyDown={handleKeyDown}
           placeholder={compact ? 'Destination station, postcode, or address...' : "e.g. King's Cross, EC2N 4AG, 100 Bishopsgate..."}
-          className={`w-full rounded-lg border border-slate-200 bg-white pl-9 pr-8 font-medium text-slate-900 shadow-xs transition placeholder:text-slate-400 focus:border-teal-600 focus:outline-2 focus:outline-teal-600/20 ${
+          className={`w-full rounded-control border border-line bg-surface pl-9 pr-8 font-medium text-ink shadow-surface transition placeholder:text-ink-subtle focus:border-accent focus:outline-2 focus:outline-accent/20 ${
             compact ? 'h-9 py-1.5 text-xs' : 'min-h-10 py-2 text-sm'
           }`}
         />
@@ -182,7 +182,7 @@ export function StationAutocomplete({
               setIsOpen(true);
               setActiveIndex(0);
             }}
-            className="absolute right-2 inline-flex min-h-6 min-w-6 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-teal-700"
+            className="absolute right-2 inline-flex min-h-6 min-w-6 items-center justify-center rounded-control text-ink-subtle hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -194,10 +194,10 @@ export function StationAutocomplete({
           id={listboxId}
           role="listbox"
           aria-label="London stations and addresses"
-          className="absolute z-50 mt-1.5 max-h-64 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-xl"
+          className="absolute z-50 mt-1.5 max-h-64 w-full overflow-y-auto rounded-panel border border-line bg-surface p-1 shadow-popover"
         >
           {options.length === 0 ? (
-            <li className="px-3 py-2.5 text-xs text-slate-500">
+            <li className="px-3 py-2.5 text-xs text-ink-muted">
               No matching stations or London addresses found.
             </li>
           ) : (
@@ -217,21 +217,21 @@ export function StationAutocomplete({
                       e.preventDefault();
                       selectOption(opt);
                     }}
-                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-sm transition ${
-                      isHighlighted ? 'bg-teal-50 text-teal-950' : 'text-slate-800 hover:bg-slate-50'
+                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-control px-2.5 py-2 text-left text-sm transition ${
+                      isHighlighted ? 'bg-accent-soft text-ink' : 'text-ink hover:bg-canvas'
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 truncate font-medium">
                         <MapPin
                           className={`h-3.5 w-3.5 shrink-0 ${
-                            isSelected ? 'text-teal-700' : 'text-slate-400'
+                            isSelected ? 'text-accent' : 'text-ink-subtle'
                           }`}
                           aria-hidden="true"
                         />
                         <span className="truncate">{station.name}</span>
                       </div>
-                      <div className="mt-0.5 flex items-center gap-1.5 pl-5 text-[11px] text-slate-500">
+                      <div className="mt-0.5 flex items-center gap-1.5 pl-5 text-[11px] text-ink-muted">
                         <span>Zone {station.zone}</span>
                         {station.outwardCode && (
                           <>
@@ -271,16 +271,16 @@ export function StationAutocomplete({
                     e.preventDefault();
                     selectOption(opt);
                   }}
-                  className={`flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-sm transition ${
-                    isHighlighted ? 'bg-teal-50 text-teal-950' : 'text-slate-800 hover:bg-slate-50'
+                  className={`flex cursor-pointer items-center justify-between gap-2 rounded-control px-2.5 py-2 text-left text-sm transition ${
+                    isHighlighted ? 'bg-accent-soft text-ink' : 'text-ink hover:bg-canvas'
                   }`}
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 truncate font-medium">
-                      <Building2 className="h-3.5 w-3.5 shrink-0 text-teal-700" aria-hidden="true" />
+                      <Building2 className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
                       <span className="truncate">{addr.label}</span>
                     </div>
-                    <div className="mt-0.5 pl-5 text-[11px] text-slate-500">
+                    <div className="mt-0.5 pl-5 text-[11px] text-ink-muted">
                       {addr.source === 'postcodes.io' ? 'UK Postcode' : 'London Address (OSM)'}
                     </div>
                   </div>

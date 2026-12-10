@@ -30,8 +30,8 @@ export function ModePillbox({
     <fieldset
       className={
         compact
-          ? 'flex shrink-0 items-center rounded-xl border border-slate-200 bg-slate-100/90 p-0.5'
-          : 'pointer-events-auto flex shrink-0 items-center rounded-2xl border border-slate-200/90 bg-white/95 p-1 shadow-lg backdrop-blur-md'
+          ? 'flex shrink-0 items-center rounded-control border border-line bg-surface-subtle p-0.5'
+          : 'pointer-events-auto flex shrink-0 items-center rounded-panel border border-line bg-surface p-1 shadow-floating'
       }
     >
       <legend className="sr-only">Accommodation mode</legend>
@@ -52,14 +52,14 @@ export function ModePillbox({
               />
               <label
                 htmlFor={inputId}
-                className={`flex cursor-pointer select-none items-center justify-center gap-1.5 font-bold whitespace-nowrap transition peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-teal-700 ${
-                  compact ? 'min-h-7.5 rounded-lg px-2.5 py-1 text-[11px]' : 'min-h-8 rounded-xl px-3 py-1.5 text-xs'
+                className={`flex cursor-pointer select-none items-center justify-center gap-1.5 font-semibold whitespace-nowrap transition peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent ${
+                  compact
+                    ? 'min-h-7.5 rounded-[6px] px-2.5 py-1 text-[11px]'
+                    : 'min-h-8 rounded-control px-3 py-1.5 text-xs'
                 } ${
                   active
-                    ? value === 'short_stay'
-                      ? 'bg-indigo-600 text-white shadow-xs'
-                      : 'bg-teal-700 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
+                    ? 'bg-accent text-accent-ink shadow-surface'
+                    : 'text-ink-muted hover:bg-surface/70 hover:text-ink'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

@@ -1200,7 +1200,7 @@ export default function App() {
             <button
               type="button"
               onClick={navigateToMap}
-              className="mt-4 inline-flex min-h-9 items-center justify-center rounded-xl bg-teal-700 px-4 text-xs font-semibold text-white hover:bg-teal-800"
+              className="mt-4 inline-flex min-h-9 items-center justify-center rounded-control bg-accent px-4 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
             >
               Back to Map
             </button>

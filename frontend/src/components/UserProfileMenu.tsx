@@ -100,20 +100,20 @@ export function UserProfileMenu({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className={`flex items-center gap-2 rounded-full border border-slate-200 bg-white py-1 pl-1.5 pr-3 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-teal-700 ${
-          inline ? 'shadow-xs' : 'shadow-lg'
+        className={`flex items-center gap-2 rounded-control border border-line bg-surface py-1 pl-1.5 pr-3 transition hover:border-line-strong hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent ${
+          inline ? 'shadow-surface' : 'shadow-floating'
         }`}
       >
-        <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-teal-700 text-xs font-bold uppercase text-white">
+        <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-accent text-xs font-bold uppercase text-accent-ink">
           {user.displayName.slice(0, 1)}
         </span>
-        <span className="max-w-28 truncate text-xs font-bold text-slate-800">
+        <span className="max-w-28 truncate text-xs font-semibold text-ink">
           {user.displayName}
         </span>
         {open ? (
-          <ChevronUp className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+          <ChevronUp className="h-3.5 w-3.5 text-ink-subtle" aria-hidden="true" />
         ) : (
-          <ChevronDown className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+          <ChevronDown className="h-3.5 w-3.5 text-ink-subtle" aria-hidden="true" />
         )}
       </button>
 
@@ -121,26 +121,26 @@ export function UserProfileMenu({
       {open && (
         <section
           aria-label="User profile, saved filters, and listing groups"
-          className={`flex max-h-[calc(100vh-5rem)] w-[min(calc(100vw-2rem),21.5rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl ${
+          className={`flex max-h-[calc(100vh-5rem)] w-[min(calc(100vw-2rem),21.5rem)] flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-popover ${
             inline ? 'absolute right-0 top-full z-50 mt-2' : 'mt-2'
           }`}
         >
           {/* User Header */}
-          <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 px-4 py-3">
+          <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <p className="truncate text-xs font-bold text-slate-900">{user.displayName}</p>
+                <p className="truncate text-xs font-bold text-ink">{user.displayName}</p>
                 {user.isAdmin ? (
-                  <span className="rounded-full bg-teal-100 px-1.5 py-0.25 text-[9px] font-bold uppercase tracking-wide text-teal-800">
+                  <span className="rounded-pin bg-accent-soft px-1.5 py-0.25 text-[9px] font-bold uppercase tracking-wide text-accent">
                     Admin
                   </span>
                 ) : user.isOperator ? (
-                  <span className="rounded-full bg-indigo-100 px-1.5 py-0.25 text-[9px] font-bold uppercase tracking-wide text-indigo-800">
+                  <span className="rounded-pin bg-accent-soft px-1.5 py-0.25 text-[9px] font-bold uppercase tracking-wide text-accent">
                     Operator
                   </span>
                 ) : null}
               </div>
-              <p className="truncate text-[11px] text-slate-500">{user.email}</p>
+              <p className="truncate text-[11px] text-ink-muted">{user.email}</p>
             </div>
             <div className="flex shrink-0 items-center gap-1">
               {(user.isAdmin || user.isOperator) && onOpenAdmin && (
@@ -150,7 +150,7 @@ export function UserProfileMenu({
                     setOpen(false);
                     onOpenAdmin();
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-teal-800"
+                  className="inline-flex items-center gap-1 rounded-control bg-accent px-2.5 py-1 text-[11px] font-semibold text-accent-ink transition hover:bg-accent-hover"
                 >
                   <Shield className="h-3 w-3" aria-hidden="true" />
                   {user.isAdmin ? 'Admin' : 'Panel'}
@@ -175,7 +175,7 @@ export function UserProfileMenu({
             <div>
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                  <Link2 className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
+                  <Link2 className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                   Coupled Views
                 </span>
                 {canCouple && (
@@ -186,7 +186,7 @@ export function UserProfileMenu({
                       if (!pickMapperId && mapperPresets[0]) setPickMapperId(mapperPresets[0].id);
                       if (!pickSpareRoomId && spareroomPresets[0]) setPickSpareRoomId(spareroomPresets[0].id);
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                    className="inline-flex items-center gap-1 rounded-lg border border-accent-border bg-accent-soft px-2 py-0.5 text-[10px] font-semibold text-accent hover:bg-accent/15"
                   >
                     <Plus className="h-3 w-3" aria-hidden="true" />
                     Couple
@@ -207,15 +207,15 @@ export function UserProfileMenu({
                           onClick={() => onApplyCoupledPreset(c)}
                           className={`flex min-w-0 flex-1 flex-col rounded-xl border px-2.5 py-2 text-left transition ${
                             active
-                              ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
-                              : 'border-slate-200 bg-slate-50/70 text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/50'
+                              ? 'border-accent bg-accent text-accent-ink shadow-surface'
+                              : 'border-line bg-canvas text-ink hover:border-accent-border hover:bg-accent-soft/60'
                           }`}
                         >
                           <span className="truncate text-[11px] font-bold">{c.name}</span>
                           {(linkedMapper || linkedSR) && (
                             <span
                               className={`mt-0.5 flex flex-wrap items-center gap-1 text-[10px] ${
-                                active ? 'text-indigo-100' : 'text-slate-500'
+                                active ? 'text-accent-ink/80' : 'text-ink-muted'
                               }`}
                             >
                               {linkedMapper && <span>{linkedMapper.name}</span>}
@@ -246,7 +246,7 @@ export function UserProfileMenu({
 
               {coupling && canCouple && (
                 <form
-                  className="mt-2 space-y-2 rounded-xl border border-indigo-200 bg-indigo-50/50 p-2.5"
+                  className="mt-2 space-y-2 rounded-panel border border-accent-border bg-accent-soft/50 p-2.5"
                   onSubmit={(e) => {
                     e.preventDefault();
                     const mp = mapperById.get(pickMapperId || mapperPresets[0].id);
@@ -305,7 +305,7 @@ export function UserProfileMenu({
                     </button>
                     <button
                       type="submit"
-                      className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-indigo-700"
+                      className="rounded-control bg-accent px-2.5 py-1 text-[10px] font-semibold text-accent-ink hover:bg-accent-hover"
                     >
                       Save view
                     </button>
@@ -317,14 +317,14 @@ export function UserProfileMenu({
             {/* 2. Saved Filters (London Mapper + SpareRoom) */}
             <div className="space-y-2 border-t border-slate-200/70 pt-3">
               <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                <Bookmark className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
+                <Bookmark className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                 Saved Filters
               </span>
 
               {/* London Mapper presets */}
               <div>
                 <p className="mb-1 flex items-center gap-1 text-[10px] font-semibold text-slate-500">
-                  <TrainFront className="h-3 w-3 text-teal-700" aria-hidden="true" />
+                  <TrainFront className="h-3 w-3 text-accent" aria-hidden="true" />
                   London Mapper ({mapperPresets.length})
                 </p>
                 {mapperPresets.length > 0 ? (
@@ -338,7 +338,7 @@ export function UserProfileMenu({
                             onClick={() => onApplyMapperPreset(p)}
                             className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition ${
                               active
-                                ? 'border-teal-700 bg-teal-700 text-white'
+                                ? 'border-accent bg-accent text-accent-ink'
                                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                             }`}
                           >
@@ -364,7 +364,7 @@ export function UserProfileMenu({
               {/* SpareRoom presets */}
               <div>
                 <p className="mb-1 flex items-center gap-1 text-[10px] font-semibold text-slate-500">
-                  <Home className="h-3 w-3 text-rose-600" aria-hidden="true" />
+                  <Home className="h-3 w-3 text-accent" aria-hidden="true" />
                   SpareRoom ({spareroomPresets.length})
                 </p>
                 {spareroomPresets.length > 0 ? (
@@ -378,7 +378,7 @@ export function UserProfileMenu({
                             onClick={() => onApplySpareRoomPreset(p)}
                             className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition ${
                               active
-                                ? 'border-rose-600 bg-rose-600 text-white'
+                                ? 'border-accent bg-accent text-accent-ink'
                                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                             }`}
                           >
@@ -486,7 +486,7 @@ export function UserProfileMenu({
                     />
                     <button
                       type="submit"
-                      className="rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-teal-800"
+                      className="rounded-control bg-accent px-2.5 py-1 text-[11px] font-semibold text-accent-ink hover:bg-accent-hover"
                     >
                       Add
                     </button>

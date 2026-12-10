@@ -15,7 +15,6 @@ interface FiltersSidebarProps {
 export function FiltersSidebar({
   open,
   onToggleOpen,
-  mode,
   activeFilterCount,
   children,
 }: FiltersSidebarProps) {
@@ -27,21 +26,15 @@ export function FiltersSidebar({
           onClick={() => onToggleOpen(true)}
           aria-expanded={false}
           aria-label="Open filters sidebar"
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 shadow-lg transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-teal-700"
+          className="inline-flex items-center gap-2 rounded-panel border border-line bg-surface px-3 py-2 text-xs font-semibold text-ink shadow-floating transition hover:border-line-strong hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent"
         >
           <SlidersHorizontal
-            className={`h-3.5 w-3.5 ${
-              mode === 'short_stay' ? 'text-indigo-600' : 'text-rose-600'
-            }`}
+            className="h-3.5 w-3.5 text-accent"
             aria-hidden="true"
           />
           <span>Filters</span>
           {activeFilterCount > 0 && (
-            <span
-              className={`rounded-full px-1.5 py-0.25 font-mono text-[10px] font-bold text-white ${
-                mode === 'short_stay' ? 'bg-indigo-600' : 'bg-teal-700'
-              }`}
-            >
+            <span className="rounded-pin bg-accent px-1.5 py-0.25 font-mono text-[10px] font-bold text-accent-ink">
               {activeFilterCount}
             </span>
           )}
@@ -54,7 +47,7 @@ export function FiltersSidebar({
     <aside
       aria-label="Listing filters"
       style={{ width: `${RIGHT_SIDEBAR_WIDTH_PX}px` }}
-      className="pointer-events-auto absolute bottom-0 right-0 top-0 z-20 flex max-w-[calc(100vw-2rem)] flex-col border-l border-slate-200 bg-white shadow-lg"
+      className="pointer-events-auto absolute bottom-0 right-0 top-0 z-20 flex max-w-[calc(100vw-2rem)] flex-col border-l border-line bg-surface shadow-surface"
     >
       {children}
     </aside>

@@ -94,11 +94,11 @@ export function ResultsPanel({
           onClick={() => onToggleOpen(true)}
           aria-expanded={false}
           aria-label="Open listings list"
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 shadow-lg transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-teal-700"
+          className="inline-flex items-center gap-2 rounded-panel border border-line bg-surface px-3 py-2 text-xs font-semibold text-ink shadow-floating transition hover:border-line-strong hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent"
         >
-          <List className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
+          <List className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
           <span>Listings</span>
-          <span className="rounded-full bg-teal-50 px-1.5 py-0.25 font-mono text-[10px] font-bold tabular-nums text-teal-800">
+          <span className="rounded-pin bg-accent-soft px-1.5 py-0.25 font-mono text-[10px] font-bold tabular-nums text-accent">
             {listings.length}
           </span>
         </button>
@@ -113,7 +113,7 @@ export function ResultsPanel({
   return (
     <aside
       aria-label={onlyInMapView ? 'Listings in current map view' : 'Listings in commute radius'}
-      className="pointer-events-auto absolute bottom-0 left-0 top-0 z-20 flex w-[348px] max-w-[calc(100vw-2rem)] flex-col border-r border-slate-200 bg-white shadow-lg"
+      className="pointer-events-auto absolute bottom-0 left-0 top-0 z-20 flex w-[348px] max-w-[calc(100vw-2rem)] flex-col border-r border-line bg-surface shadow-surface"
     >
       {/* Visually hidden single status announcement for dynamic sort */}
       <p role="status" className="sr-only">
@@ -121,18 +121,18 @@ export function ResultsPanel({
       </p>
 
       {/* Header */}
-      <div className="shrink-0 border-b border-slate-200 bg-white px-3.5 py-2.5">
+      <div className="shrink-0 border-b border-line bg-surface px-3.5 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <h2 className="text-xs font-extrabold tracking-tight text-slate-900">
+              <h2 className="text-xs font-bold tracking-tight text-ink">
                 {mode === 'short_stay' ? 'Short Stays' : 'Rentals'}
               </h2>
-              <span className="rounded-full bg-slate-100 px-1.5 py-0.25 font-mono text-[10px] font-bold tabular-nums text-slate-700">
+              <span className="rounded-pin bg-surface-subtle px-1.5 py-0.25 font-mono text-[10px] font-bold tabular-nums text-ink-muted">
                 {listings.length}
               </span>
             </div>
-            <p className="mt-0.5 font-mono text-[10px] tabular-nums text-slate-500">
+            <p className="mt-0.5 font-mono text-[10px] tabular-nums text-ink-subtle">
               {onlyInMapView
                 ? `${inMapViewCount} in map view · ${inRadiusCount} in radius`
                 : `${inRadiusCount} in commute radius · ${inMapViewCount} on screen`}
@@ -146,12 +146,10 @@ export function ResultsPanel({
               aria-pressed={showListings}
               title={showListings ? 'Hide pins on map' : 'Show pins on map'}
               aria-label={showListings ? 'Hide pins on map' : 'Show pins on map'}
-              className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+              className={`inline-flex h-7 w-7 items-center justify-center rounded-control border transition focus-visible:outline-2 focus-visible:outline-accent ${
                 showListings
-                  ? mode === 'short_stay'
-                    ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
-                    : 'border-teal-200 bg-teal-50 text-teal-700'
-                  : 'border-slate-200 bg-white text-slate-400 hover:text-slate-700'
+                  ? 'border-accent-border bg-accent-soft text-accent'
+                  : 'border-line bg-surface text-ink-subtle hover:border-line-strong hover:text-ink'
               }`}
             >
               {showListings ? (
@@ -166,7 +164,7 @@ export function ResultsPanel({
               aria-expanded={true}
               aria-label="Collapse listings sidebar"
               title="Collapse listings sidebar"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-teal-700"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-control border border-line bg-surface text-ink-muted transition hover:border-line-strong hover:bg-canvas hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -177,7 +175,7 @@ export function ResultsPanel({
         <div className="mt-2.5 flex items-center gap-2">
           <label
             htmlFor={sortSelectId}
-            className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-slate-500"
+            className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-ink-muted"
           >
             <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
             Sort
@@ -186,7 +184,7 @@ export function ResultsPanel({
             id={sortSelectId}
             value={sortBy}
             onChange={(e) => handleSortChange(e.target.value as ListingSortOption)}
-            className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50/70 px-2 text-xs font-semibold text-slate-800 transition hover:bg-white focus:border-teal-600 focus:bg-white focus:outline-none"
+            className="h-8 min-w-0 flex-1 rounded-control border border-line bg-canvas px-2 text-xs font-semibold text-ink transition hover:border-line-strong hover:bg-surface focus:border-accent focus:bg-surface focus:outline-none"
           >
             {sortOptions.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -196,16 +194,16 @@ export function ResultsPanel({
           </select>
         </div>
 
-        {/* Map pin limit selector (clusters by postcode only above 200) */}
+        {/* Map pin limit selector */}
         <div className="mt-2 flex items-center justify-between gap-2">
-          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-slate-500">
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-ink-muted">
             <MapPin className="h-3 w-3" aria-hidden="true" />
             Map pins
           </span>
           <div
             role="group"
             aria-label="Maximum pins shown on map"
-            className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50/70 p-0.5"
+            className="inline-flex items-center rounded-control border border-line bg-surface-subtle p-0.5"
           >
             {MAP_PIN_LIMIT_OPTIONS.map((opt) => {
               const active = mapPinLimit === opt.value;
@@ -215,12 +213,10 @@ export function ResultsPanel({
                   type="button"
                   aria-pressed={active}
                   onClick={() => onChangeMapPinLimit(opt.value)}
-                  className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-bold transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+                  className={`rounded-[6px] px-2 py-0.5 font-mono text-[10px] font-bold transition focus-visible:outline-2 focus-visible:outline-accent ${
                     active
-                      ? mode === 'short_stay'
-                        ? 'bg-indigo-600 text-white shadow-xs'
-                        : 'bg-teal-700 text-white shadow-xs'
-                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                      ? 'bg-accent text-accent-ink shadow-surface'
+                      : 'text-ink-muted hover:bg-surface hover:text-ink'
                   }`}
                 >
                   {opt.label}
@@ -232,12 +228,12 @@ export function ResultsPanel({
 
         {/* Map-viewport scope toggle */}
         <div className="mt-2 flex items-center justify-between gap-2">
-          <label className="inline-flex cursor-pointer select-none items-center gap-1.5 text-[11px] font-medium text-slate-600">
+          <label className="inline-flex cursor-pointer select-none items-center gap-1.5 text-[11px] font-medium text-ink-muted">
             <input
               type="checkbox"
               checked={onlyInMapView}
               onChange={(e) => onToggleOnlyInMapView(e.target.checked)}
-              className="h-3.5 w-3.5 rounded accent-teal-700"
+              className="h-3.5 w-3.5 rounded accent-accent"
             />
             <span>Only show listings in map view</span>
           </label>
@@ -245,16 +241,16 @@ export function ResultsPanel({
       </div>
 
       {/* Scrollable Listing Cards */}
-      <div className="flex-1 overflow-y-auto overscroll-contain p-2.5">
+      <div className="flex-1 overflow-y-auto overscroll-contain bg-canvas/45 p-2.5">
         {needsAuth ? (
-          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-10 text-center">
-            <LogIn className="h-6 w-6 text-teal-700" aria-hidden="true" />
-            <p className="mt-2 text-xs font-bold text-slate-800">
+          <div className="flex flex-col items-center justify-center rounded-panel border border-dashed border-line bg-surface px-4 py-10 text-center">
+            <LogIn className="h-6 w-6 text-accent" aria-hidden="true" />
+            <p className="mt-2 text-xs font-bold text-ink">
               {mode === 'short_stay'
                 ? 'Sign in to browse short stays'
                 : 'Sign in to browse rental listings'}
             </p>
-            <p className="mt-1 text-[11px] text-slate-500">
+            <p className="mt-1 text-[11px] text-ink-muted">
               {mode === 'short_stay'
                 ? 'Your commute map is live, and signing in unlocks Airbnb, hotel pins, live rates, and saved clips.'
                 : 'Your commute map is live, and signing in unlocks SpareRoom pins, filters, and shortlists.'}
@@ -268,21 +264,21 @@ export function ResultsPanel({
                     : 'Sign in to view SpareRoom rental listings.'
                 )
               }
-              className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-800"
+              className="mt-3 inline-flex items-center gap-1.5 rounded-control bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink transition hover:bg-accent-hover"
             >
               <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
               Sign in
             </button>
           </div>
         ) : listings.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-10 text-center">
-            <MapPin className="h-6 w-6 text-slate-400" aria-hidden="true" />
-            <p className="mt-2 text-xs font-bold text-slate-800">
+          <div className="flex flex-col items-center justify-center rounded-panel border border-dashed border-line bg-surface px-4 py-10 text-center">
+            <MapPin className="h-6 w-6 text-ink-subtle" aria-hidden="true" />
+            <p className="mt-2 text-xs font-bold text-ink">
               {onlyInMapView && inRadiusCount > 0
                 ? 'No listings in this map view'
                 : 'No matching listings'}
             </p>
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+            <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
               {onlyInMapView && inRadiusCount > 0
                 ? `Pan or zoom out — ${inRadiusCount} listing${inRadiusCount === 1 ? '' : 's'} fall inside your commute radius outside this viewport.`
                 : 'Try widening your travel-time budget or relaxing filters in the right sidebar.'}
@@ -291,7 +287,7 @@ export function ResultsPanel({
               <button
                 type="button"
                 onClick={() => onToggleOnlyInMapView(false)}
-                className="mt-3 inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50"
+                className="mt-3 inline-flex items-center rounded-control border border-line bg-surface px-3 py-1.5 text-[11px] font-semibold text-ink transition hover:border-line-strong hover:bg-canvas"
               >
                 Show all {inRadiusCount} in radius
               </button>
@@ -318,7 +314,7 @@ export function ResultsPanel({
                 <button
                   type="button"
                   onClick={() => setVisibleLimit((n) => n + PAGE_SIZE)}
-                  className="inline-flex w-full items-center justify-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-teal-700"
+                  className="inline-flex w-full items-center justify-center rounded-control border border-line bg-surface px-3 py-2 text-xs font-semibold text-ink transition hover:border-line-strong hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent"
                 >
                   Show more ({Math.min(PAGE_SIZE, remaining)} of {remaining} remaining)
                 </button>

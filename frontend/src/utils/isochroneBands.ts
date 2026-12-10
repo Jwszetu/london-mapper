@@ -9,55 +9,55 @@ export interface BandColorSpec {
   cssBorder: string;
 }
 
-// Single source of truth for map fill + legend swatches (non-additive, uniform ~32% alpha)
+// Single source of truth for map fill + legend swatches (Swiss Transit harmonised ramp)
 export const BAND_PALETTE: BandColorSpec[] = [
   {
-    rgba: [15, 118, 110, 88],   // 0–10m: deep teal
-    stroke: [15, 118, 110, 175],
-    cssFill: 'rgba(15, 118, 110, 0.35)',
-    cssBorder: 'rgb(15, 118, 110)',
+    rgba: [0, 102, 94, 82],     // 0–10m: deep pine teal
+    stroke: [0, 102, 94, 175],
+    cssFill: 'rgba(0, 102, 94, 0.28)',
+    cssBorder: 'rgb(0, 102, 94)',
   },
   {
-    rgba: [16, 185, 129, 82],   // 10–20m: emerald
-    stroke: [16, 185, 129, 165],
-    cssFill: 'rgba(16, 185, 129, 0.32)',
-    cssBorder: 'rgb(16, 185, 129)',
+    rgba: [43, 138, 110, 78],   // 10–20m: sage emerald
+    stroke: [43, 138, 110, 165],
+    cssFill: 'rgba(43, 138, 110, 0.26)',
+    cssBorder: 'rgb(43, 138, 110)',
   },
   {
-    rgba: [245, 158, 11, 82],   // 20–30m: amber
-    stroke: [217, 119, 6, 165],
-    cssFill: 'rgba(245, 158, 11, 0.32)',
-    cssBorder: 'rgb(217, 119, 6)',
+    rgba: [217, 138, 28, 76],   // 20–30m: ochre amber
+    stroke: [194, 118, 16, 165],
+    cssFill: 'rgba(217, 138, 28, 0.26)',
+    cssBorder: 'rgb(194, 118, 16)',
   },
   {
-    rgba: [249, 115, 22, 82],   // 30–40m: orange
-    stroke: [234, 88, 12, 165],
-    cssFill: 'rgba(249, 115, 22, 0.32)',
-    cssBorder: 'rgb(234, 88, 12)',
+    rgba: [204, 82, 51, 74],    // 30–40m: terracotta
+    stroke: [184, 67, 38, 160],
+    cssFill: 'rgba(204, 82, 51, 0.25)',
+    cssBorder: 'rgb(184, 67, 38)',
   },
   {
-    rgba: [239, 68, 68, 78],    // 40–50m: coral/red
-    stroke: [220, 38, 38, 160],
-    cssFill: 'rgba(239, 68, 68, 0.31)',
-    cssBorder: 'rgb(220, 38, 38)',
+    rgba: [184, 59, 94, 72],    // 40–50m: crimson rose
+    stroke: [160, 44, 78, 155],
+    cssFill: 'rgba(184, 59, 94, 0.24)',
+    cssBorder: 'rgb(160, 44, 78)',
   },
   {
-    rgba: [139, 92, 246, 78],   // 50–60m: violet
-    stroke: [124, 58, 237, 160],
-    cssFill: 'rgba(139, 92, 246, 0.31)',
-    cssBorder: 'rgb(124, 58, 237)',
+    rgba: [92, 75, 153, 72],    // 50–60m: slate violet
+    stroke: [76, 61, 133, 155],
+    cssFill: 'rgba(92, 75, 153, 0.24)',
+    cssBorder: 'rgb(76, 61, 133)',
   },
   {
-    rgba: [99, 102, 241, 74],   // 60–70m: indigo
-    stroke: [79, 70, 229, 155],
-    cssFill: 'rgba(99, 102, 241, 0.29)',
-    cssBorder: 'rgb(79, 70, 229)',
+    rgba: [63, 81, 153, 70],    // 60–70m: deep indigo
+    stroke: [48, 65, 132, 150],
+    cssFill: 'rgba(63, 81, 153, 0.23)',
+    cssBorder: 'rgb(48, 65, 132)',
   },
   {
-    rgba: [100, 116, 139, 72],  // 70+m: slate
-    stroke: [71, 85, 105, 150],
-    cssFill: 'rgba(100, 116, 139, 0.28)',
-    cssBorder: 'rgb(71, 85, 105)',
+    rgba: [93, 109, 126, 68],   // 70+m: cool slate
+    stroke: [72, 87, 102, 145],
+    cssFill: 'rgba(93, 109, 126, 0.22)',
+    cssBorder: 'rgb(72, 87, 102)',
   },
 ];
 

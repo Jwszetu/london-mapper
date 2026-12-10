@@ -74,17 +74,17 @@ export function DrilldownDrawer({
       aria-label="Station high-resolution route details"
       className={
         docked
-          ? 'pointer-events-auto absolute bottom-0 right-0 top-0 z-20 flex w-[336px] max-w-[calc(100vw-2rem)] flex-col border-l border-slate-200 bg-white shadow-lg'
-          : 'pointer-events-auto absolute right-4 top-4 z-20 flex max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-sm flex-col rounded-2xl border border-slate-200/90 bg-white/95 shadow-xl backdrop-blur-md'
+          ? 'pointer-events-auto absolute bottom-0 right-0 top-0 z-20 flex w-[336px] max-w-[calc(100vw-2rem)] flex-col border-l border-line bg-surface shadow-surface'
+          : 'pointer-events-auto absolute right-4 top-4 z-20 flex max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-sm flex-col rounded-panel border border-line bg-surface shadow-popover'
       }
     >
-      <div className="flex items-start justify-between gap-2 border-b border-slate-200/80 px-4 py-3.5">
+      <div className="flex items-start justify-between gap-2 border-b border-line px-4 py-3.5">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <Sparkles className="h-4 w-4 shrink-0 text-teal-700" aria-hidden="true" />
-            <h2 className="truncate text-sm font-bold text-slate-900">{station.name}</h2>
+            <Sparkles className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+            <h2 className="truncate text-sm font-bold text-ink">{station.name}</h2>
           </div>
-          <p className="mt-0.5 text-[11px] text-slate-500">
+          <p className="mt-0.5 text-[11px] text-ink-muted">
             {commuteDirection === 'Departing'
               ? `${officeAddress.trim() || destination.name} → ${station.name} · Leave ${commuteTime}`
               : `${station.name} → ${officeAddress.trim() || destination.name} · Arrive ${commuteTime}`}{' '}
@@ -98,19 +98,19 @@ export function DrilldownDrawer({
             onClick={onToggleShortlist}
             aria-label={isShortlisted ? 'Remove from shortlist' : 'Add to shortlist'}
             title={isShortlisted ? 'Remove from shortlist' : 'Save to shortlist'}
-            className={`inline-flex min-h-7 min-w-7 items-center justify-center rounded-lg border transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+            className={`inline-flex min-h-7 min-w-7 items-center justify-center rounded-control border transition focus-visible:outline-2 focus-visible:outline-accent ${
               isShortlisted
-                ? 'border-amber-300 bg-amber-50 text-amber-600'
-                : 'border-slate-200 bg-white text-slate-400 hover:bg-slate-50 hover:text-slate-700'
+                ? 'border-signal-warn/50 bg-signal-warn-soft text-signal-warn'
+                : 'border-line bg-surface text-ink-subtle hover:border-line-strong hover:bg-canvas hover:text-ink'
             }`}
           >
-            <Star className={`h-3.5 w-3.5 ${isShortlisted ? 'fill-amber-400' : ''}`} aria-hidden="true" />
+            <Star className={`h-3.5 w-3.5 ${isShortlisted ? 'fill-signal-warn' : ''}`} aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close station details"
-            className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 transition hover:bg-slate-50 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-teal-700"
+            className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-control border border-line bg-surface text-ink-subtle transition hover:border-line-strong hover:bg-canvas hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -128,7 +128,7 @@ export function DrilldownDrawer({
         >
           <label
             htmlFor={addressId}
-            className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500"
+            className="block text-[11px] font-semibold uppercase tracking-wider text-ink-subtle"
           >
             Optional Exact Office Address
           </label>
@@ -139,12 +139,12 @@ export function DrilldownDrawer({
               value={officeAddress}
               onChange={(e) => setOfficeAddress(e.target.value)}
               placeholder="e.g. 100 Bishopsgate, London"
-              className="min-h-8 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-teal-600 focus:outline-2 focus:outline-teal-600/20"
+              className="min-h-8 flex-1 rounded-control border border-line bg-surface px-2.5 text-xs text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-2 focus:outline-accent/20"
             />
             <button
               type="submit"
               disabled={loading || !isBackendLive}
-              className="min-h-8 shrink-0 rounded-lg bg-teal-700 px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-50"
+              className="min-h-8 shrink-0 rounded-control bg-accent px-3 text-xs font-semibold text-accent-ink shadow-surface transition hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
             >
               {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : 'Check'}
             </button>
@@ -152,37 +152,37 @@ export function DrilldownDrawer({
         </form>
 
         {!isBackendLive && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <div className="rounded-control border border-signal-warn/40 bg-signal-warn-soft px-3 py-2 text-xs text-ink">
             Start the Go backend (<code className="font-mono">go run ./cmd/server</code>) to run
             targeted high-resolution checks.
           </div>
         )}
 
         {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <div className="rounded-control border border-signal-saved/30 bg-signal-saved-soft px-3 py-2 text-xs text-signal-saved">
             {error}
           </div>
         )}
 
         {loading && !result && (
-          <div className="flex items-center justify-center gap-2 py-6 text-xs text-slate-500">
-            <Loader2 className="h-4 w-4 animate-spin text-teal-700" aria-hidden="true" />
+          <div className="flex items-center justify-center gap-2 py-6 text-xs text-ink-muted">
+            <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden="true" />
             Fetching high-resolution route...
           </div>
         )}
 
         {result && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between rounded-xl bg-teal-50/80 px-3 py-2.5">
+            <div className="flex items-center justify-between rounded-panel border border-accent-border bg-accent-soft px-3 py-2.5">
               <div>
-                <div className="font-mono text-lg font-bold tabular-nums text-teal-900">
+                <div className="font-mono text-lg font-bold tabular-nums text-accent">
                   {result.totalMinutes} min
                 </div>
-                <div className="text-[11px] text-teal-700">
+                <div className="text-[11px] text-ink-muted">
                   {(result.distanceMeters / 1000).toFixed(1)} km door-to-door
                 </div>
               </div>
-              <span className="rounded-full border border-teal-200 bg-white px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-teal-800">
+              <span className="rounded-pin border border-accent-border bg-surface px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent">
                 {result.provider === 'google-routes' ? 'Google Routes' : 'TfL Journey'}
               </span>
             </div>
@@ -193,23 +193,23 @@ export function DrilldownDrawer({
                 return (
                   <li
                     key={idx}
-                    className="flex items-start justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-2 text-xs"
+                    className="flex items-start justify-between gap-2 rounded-control border border-line bg-canvas px-2.5 py-2 text-xs"
                   >
                     <div className="flex min-w-0 items-start gap-2">
                       {isWalk ? (
-                        <Footprints className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                        <Footprints className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-subtle" aria-hidden="true" />
                       ) : (
-                        <TrainFront className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-700" aria-hidden="true" />
+                        <TrainFront className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
                       )}
                       <div className="min-w-0">
-                        <div className="font-medium text-slate-800">
+                        <div className="font-medium text-ink">
                           {step.instruction || (isWalk ? 'Walk' : step.lineName || 'Transit')}
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-ink-muted">
                           {step.lineName && (
                             <span
-                              className="rounded px-1.5 py-0.5 font-semibold text-white"
-                              style={{ backgroundColor: step.lineColor || '#0f766e' }}
+                              className="rounded-pin px-1.5 py-0.5 font-semibold text-white"
+                              style={{ backgroundColor: step.lineColor || '#003688' }}
                             >
                               {step.lineName}
                             </span>
@@ -219,7 +219,7 @@ export function DrilldownDrawer({
                         </div>
                       </div>
                     </div>
-                    <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-slate-700">
+                    <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-ink">
                       {step.durationMinutes}m
                     </span>
                   </li>
@@ -230,14 +230,14 @@ export function DrilldownDrawer({
         )}
 
         {/* Catchment Deep-Link Launcher (both Short Stays and Rentals) */}
-        <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 p-3">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+        <div className="rounded-panel border border-line bg-canvas p-3">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
             {mode === 'short_stay'
               ? `Search live stays near ${cleanName}`
               : `Search rentals near ${cleanName}`}
           </div>
           {mode === 'short_stay' && (
-            <p className="mt-0.5 text-[10px] text-slate-500">
+            <p className="mt-0.5 text-[10px] text-ink-muted">
               Pre-filled for {stayFilters.checkIn} → {stayFilters.checkOut} · {stayFilters.guests}{' '}
               {stayFilters.guests === 1 ? 'guest' : 'guests'}
             </p>
@@ -250,7 +250,7 @@ export function DrilldownDrawer({
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label={link.ariaLabel}
-                className={`inline-flex min-h-7 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-2 focus-visible:outline-teal-700 ${link.accentClass}`}
+                className="inline-flex min-h-7 items-center gap-1 rounded-control border border-line bg-surface px-2.5 py-1 text-[11px] font-semibold text-ink transition hover:border-line-strong hover:bg-accent-soft hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
               >
                 {link.label}
                 <ExternalLink className="h-3 w-3 opacity-75" aria-hidden="true" />

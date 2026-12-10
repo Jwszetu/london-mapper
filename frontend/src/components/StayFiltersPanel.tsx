@@ -250,7 +250,7 @@ export function StayFiltersPanel({
       >
         {docked ? (
           <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-xs">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-ink shadow-xs">
               <BedDouble className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
             <div className="min-w-0">
@@ -259,7 +259,7 @@ export function StayFiltersPanel({
                   Short Stays Filters
                 </h2>
                 {activeCount > 0 && (
-                  <span className="rounded-full bg-indigo-600 px-1.5 py-0.25 font-mono text-[10px] font-bold text-white">
+                  <span className="rounded-full bg-accent px-1.5 py-0.25 font-mono text-[10px] font-bold text-accent-ink">
                     {activeCount}
                   </span>
                 )}
@@ -274,9 +274,9 @@ export function StayFiltersPanel({
             type="button"
             onClick={() => setExpanded((v) => !v)}
             aria-expanded={expanded}
-            className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-indigo-600"
+            className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-accent"
           >
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-xs">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-ink shadow-xs">
               <BedDouble className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
             <div className="min-w-0">
@@ -285,7 +285,7 @@ export function StayFiltersPanel({
                   Short Stays Filters
                 </h2>
                 {activeCount > 0 && (
-                  <span className="rounded-full bg-indigo-600 px-1.5 py-0.25 font-mono text-[10px] font-bold text-white">
+                  <span className="rounded-full bg-accent px-1.5 py-0.25 font-mono text-[10px] font-bold text-accent-ink">
                     {activeCount}
                   </span>
                 )}
@@ -303,9 +303,9 @@ export function StayFiltersPanel({
             onClick={() => onToggleShow(!showListings)}
             aria-pressed={showListings}
             aria-label={showListings ? 'Hide stay pins on map' : 'Show stay pins on map'}
-            className={`inline-flex min-h-7 min-w-7 items-center justify-center rounded-lg border transition focus-visible:outline-2 focus-visible:outline-indigo-600 ${
+            className={`inline-flex min-h-7 min-w-7 items-center justify-center rounded-lg border transition focus-visible:outline-2 focus-visible:outline-accent ${
               showListings
-                ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                ? 'border-accent-border bg-accent-soft text-accent'
                 : 'border-slate-200 bg-white text-slate-400 hover:bg-slate-50'
             }`}
           >
@@ -326,7 +326,7 @@ export function StayFiltersPanel({
                   : 'Expand Short Stays filters'
             }
             title={docked ? 'Collapse filters sidebar' : undefined}
-            className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800 focus-visible:outline-2 focus-visible:outline-indigo-600"
+            className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800 focus-visible:outline-2 focus-visible:outline-accent"
           >
             {docked ? (
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -342,12 +342,12 @@ export function StayFiltersPanel({
       {isOpen && (
         <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-3.5 py-3.5">
           {/* Trip Dates & Guests */}
-          <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-2.5">
+          <div className="rounded-panel border border-accent-border bg-accent-soft/60 p-2.5">
             <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-900/80">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-accent">
                 Trip Dates &amp; Guests
               </span>
-              <span className="rounded-full bg-white px-2 py-0.25 font-mono text-[10px] font-semibold text-indigo-700 shadow-2xs">
+              <span className="rounded-pin bg-surface px-2 py-0.25 font-mono text-[10px] font-semibold text-accent shadow-surface">
                 {tripNights} {tripNights === 1 ? 'night' : 'nights'}
               </span>
             </div>
@@ -368,7 +368,7 @@ export function StayFiltersPanel({
                         : filters.checkOut;
                     onChangeFilters({ ...filters, checkIn: nextIn, checkOut: nextOut });
                   }}
-                  className="mt-0.5 min-h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500/20"
+                  className="mt-0.5 min-h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900 focus:border-accent focus:outline-2 focus:outline-accent/20"
                 />
               </div>
               <div>
@@ -381,7 +381,7 @@ export function StayFiltersPanel({
                   min={filters.checkIn}
                   value={filters.checkOut}
                   onChange={(e) => onChangeFilters({ ...filters, checkOut: e.target.value })}
-                  className="mt-0.5 min-h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500/20"
+                  className="mt-0.5 min-h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900 focus:border-accent focus:outline-2 focus:outline-accent/20"
                 />
               </div>
             </div>
@@ -393,7 +393,7 @@ export function StayFiltersPanel({
                 id={guestsId}
                 value={filters.guests}
                 onChange={(e) => onChangeFilters({ ...filters, guests: Number(e.target.value) })}
-                className="min-h-7 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500/20"
+                className="min-h-7 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-800 focus:border-accent focus:outline-2 focus:outline-accent/20"
               >
                 {[1, 2, 3, 4, 5, 6].map((n) => (
                   <option key={n} value={n}>
@@ -403,12 +403,12 @@ export function StayFiltersPanel({
               </select>
             </div>
             {liveRatesEnabled && onFetchLiveRates && nuiteeInRadiusCount > 0 && (
-              <div className="mt-2 border-t border-indigo-200/70 pt-2">
+              <div className="mt-2 border-t border-accent-border pt-2">
                 <button
                   type="button"
                   disabled={liveRatesLoading}
                   onClick={onFetchLiveRates}
-                  className="inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-2.5 text-[11px] font-semibold text-white shadow-2xs transition hover:bg-indigo-700 disabled:opacity-50"
+                  className="inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-control bg-accent px-2.5 text-[11px] font-semibold text-white shadow-2xs transition hover:bg-accent-hover disabled:opacity-50"
                 >
                   {liveRatesLoading ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -449,9 +449,9 @@ export function StayFiltersPanel({
                     type="button"
                     aria-pressed={active}
                     onClick={() => toggleSource(src.id)}
-                    className={`min-h-7 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-2 focus-visible:outline-indigo-600 ${
+                    className={`min-h-7 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-2 focus-visible:outline-accent ${
                       active
-                        ? 'border-indigo-600 bg-indigo-600 text-white'
+                        ? 'border-accent bg-accent text-accent-ink'
                         : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                     }`}
                   >
@@ -482,7 +482,7 @@ export function StayFiltersPanel({
                     const v = e.target.value.replace(/\D/g, '');
                     onChangeFilters({ ...filters, minPrice: v ? Number(v) : undefined });
                   }}
-                  className="mt-0.5 min-h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500/20"
+                  className="mt-0.5 min-h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-accent focus:outline-2 focus:outline-accent/20"
                 />
               </div>
               <div>
@@ -499,7 +499,7 @@ export function StayFiltersPanel({
                     const v = e.target.value.replace(/\D/g, '');
                     onChangeFilters({ ...filters, maxPrice: v ? Number(v) : undefined });
                   }}
-                  className="mt-0.5 min-h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500/20"
+                  className="mt-0.5 min-h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-accent focus:outline-2 focus:outline-accent/20"
                 />
               </div>
             </div>
@@ -511,7 +511,7 @@ export function StayFiltersPanel({
                 onChange={(e) =>
                   onChangeFilters({ ...filters, includeUnpriced: e.target.checked })
                 }
-                className="h-4 w-4 rounded border-slate-300 accent-indigo-600"
+                className="h-4 w-4 rounded border-slate-300 accent-accent"
               />
               <label htmlFor={unpricedId} className="cursor-pointer text-[11px] text-slate-600">
                 Include hotels (live price on click)
@@ -533,7 +533,7 @@ export function StayFiltersPanel({
                     type="button"
                     aria-pressed={active}
                     onClick={() => toggleStayType(opt.id)}
-                    className={`min-h-7 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-2 focus-visible:outline-indigo-600 ${
+                    className={`min-h-7 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-2 focus-visible:outline-accent ${
                       active
                         ? 'border-slate-900 bg-slate-900 text-white'
                         : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -565,7 +565,7 @@ export function StayFiltersPanel({
                         minRating: opt.value > 0 ? opt.value : undefined,
                       })
                     }
-                    className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-2 focus-visible:outline-indigo-600 ${
+                    className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-2 focus-visible:outline-accent ${
                       active
                         ? 'border-amber-500 bg-amber-50 text-amber-900'
                         : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -584,9 +584,9 @@ export function StayFiltersPanel({
                 onClick={() =>
                   onChangeFilters({ ...filters, superhostOnly: !filters.superhostOnly })
                 }
-                className={`min-h-7 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-2 focus-visible:outline-indigo-600 ${
+                className={`min-h-7 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-2 focus-visible:outline-accent ${
                   filters.superhostOnly
-                    ? 'border-rose-600 bg-rose-50 text-rose-800'
+                    ? 'border-accent-border bg-accent-soft text-accent'
                     : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                 }`}
               >
@@ -612,7 +612,7 @@ export function StayFiltersPanel({
               autoCapitalize="none"
               spellCheck={false}
               onChange={(e) => onChangeFilters({ ...filters, keyword: e.target.value })}
-              className="mt-1 min-h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-2 focus:outline-indigo-500/20"
+              className="mt-1 min-h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-accent focus:outline-2 focus:outline-accent/20"
             />
           </div>
 
@@ -620,7 +620,7 @@ export function StayFiltersPanel({
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700">
-                <Heart className="h-3.5 w-3.5 text-rose-500" aria-hidden="true" />
+                <Heart className="h-3.5 w-3.5 text-signal-saved" aria-hidden="true" />
                 Shortlists &amp; Groups
               </span>
               {currentUser ? (
@@ -636,7 +636,7 @@ export function StayFiltersPanel({
                 <button
                   type="button"
                   onClick={() => onRequestAuth('Sign in to save stays into trip groups.')}
-                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-700 hover:underline"
+                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-accent hover:underline"
                 >
                   <LogIn className="h-3 w-3" aria-hidden="true" />
                   Sign in
@@ -658,7 +658,7 @@ export function StayFiltersPanel({
                   }
                   className={`min-h-6 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition ${
                     filters.onlySaved && !filters.selectedGroupId
-                      ? 'border-rose-600 bg-rose-600 text-white'
+                      ? 'border-signal-saved bg-signal-saved text-white'
                       : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                   }`}
                 >
@@ -735,7 +735,7 @@ export function StayFiltersPanel({
                   />
                   <button
                     type="submit"
-                    className="min-h-7 rounded-lg bg-indigo-600 px-2.5 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                    className="min-h-7 rounded-control bg-accent px-2.5 text-[11px] font-semibold text-white hover:bg-accent-hover"
                   >
                     Add
                   </button>
@@ -771,10 +771,10 @@ export function StayFiltersPanel({
                 setAddingClip((v) => !v);
                 setClipStatus(null);
               }}
-              className="flex min-h-7 w-full items-center justify-between text-left text-[11px] font-bold text-slate-800 focus-visible:outline-2 focus-visible:outline-indigo-600"
+              className="flex min-h-7 w-full items-center justify-between text-left text-[11px] font-bold text-slate-800 focus-visible:outline-2 focus-visible:outline-accent"
             >
               <span className="inline-flex items-center gap-1.5">
-                <Pin className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
+                <Pin className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                 Pin External Stay (Booking / Airbnb / Hotel)
               </span>
               {addingClip ? (
@@ -904,7 +904,7 @@ export function StayFiltersPanel({
                 <button
                   type="submit"
                   disabled={clipBusy}
-                  className="inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                  className="inline-flex min-h-8 w-full items-center justify-center gap-1.5 rounded-control bg-accent px-3 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
                 >
                   {clipBusy ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -930,7 +930,7 @@ export function StayFiltersPanel({
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={link.ariaLabel}
-                  className={`inline-flex min-h-7 items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition focus-visible:outline-2 focus-visible:outline-indigo-600 ${link.accentClass}`}
+                  className={`inline-flex min-h-7 items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition focus-visible:outline-2 focus-visible:outline-accent ${link.accentClass}`}
                 >
                   {link.label}
                   <ExternalLink className="h-3 w-3 opacity-75" aria-hidden="true" />

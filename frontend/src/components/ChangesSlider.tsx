@@ -32,11 +32,11 @@ export function ChangesSlider({ value, onChange }: ChangesSliderProps) {
       <div className="flex items-center justify-between gap-2">
         <label
           htmlFor={inputId}
-          className="text-xs font-semibold uppercase tracking-wider text-slate-500"
+          className="text-[11px] font-semibold uppercase tracking-wider text-ink-subtle"
         >
           Max Changes
         </label>
-        <span className="font-mono text-xs font-bold tabular-nums text-teal-800">
+        <span className="font-mono text-xs font-bold tabular-nums text-accent">
           {value === 0 ? 'Direct only' : value >= 3 ? 'Any (3+)' : `Up to ${value}`}
         </span>
       </div>
@@ -62,10 +62,10 @@ export function ChangesSlider({ value, onChange }: ChangesSliderProps) {
               key={opt.value}
               type="button"
               onClick={() => onChange(opt.value)}
-              className={`min-h-7 flex-1 rounded-md px-2 py-1 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+              className={`min-h-7 flex-1 rounded-control px-2 py-1 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                 active
-                  ? 'bg-teal-700 text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                  ? 'bg-accent text-accent-ink shadow-surface'
+                  : 'bg-surface-subtle text-ink-muted hover:text-ink'
               }`}
             >
               {opt.shortLabel}

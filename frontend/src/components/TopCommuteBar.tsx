@@ -180,18 +180,18 @@ export function TopCommuteBar({
   const activePreset = mapperPresets.find((p) => p.id === activeMapperPresetId);
 
   return (
-    <header className="relative z-30 flex h-14 shrink-0 items-center gap-2.5 border-b border-slate-200 bg-white px-3 shadow-xs">
+    <header className="relative z-30 flex h-14 shrink-0 items-center gap-2.5 border-b border-line bg-surface px-3 shadow-surface">
       {/* Brand */}
       <div className="flex shrink-0 items-center gap-2 pr-1">
-        <LogoMark className="h-7 w-7 shrink-0 shadow-xs" />
+        <LogoMark className="h-7 w-7 shrink-0 shadow-surface" />
         <div className="hidden leading-tight xl:block">
           <div className="flex items-center gap-1.5">
-            <span className="text-sm font-extrabold tracking-tight text-slate-900">
+            <span className="text-sm font-bold tracking-tight text-ink">
               London Mapper
             </span>
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                isBackendLive ? 'bg-emerald-500' : 'bg-amber-400'
+                isBackendLive ? 'bg-signal-new' : 'bg-signal-warn'
               }`}
               title={isBackendLive ? 'Connected to live backend' : 'Local demo mode'}
               aria-hidden="true"
@@ -209,7 +209,7 @@ export function TopCommuteBar({
         onChangeMode={onChangeMode}
       />
 
-      <div className="h-6 w-px shrink-0 bg-slate-200" aria-hidden="true" />
+      <div className="h-6 w-px shrink-0 bg-line" aria-hidden="true" />
 
       {/* Destination Autocomplete */}
       <div className="min-w-[200px] max-w-[300px] flex-1">
@@ -233,23 +233,23 @@ export function TopCommuteBar({
             type="button"
             aria-expanded={openPopover === 'time'}
             onClick={() => togglePopover('time')}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+            className={`inline-flex h-9 items-center gap-1.5 rounded-control border px-2.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-accent ${
               openPopover === 'time' || isPlaying
-                ? 'border-teal-600 bg-teal-50 text-teal-900'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                ? 'border-accent-border bg-accent-soft text-accent'
+                : 'border-line bg-surface text-ink hover:border-line-strong hover:bg-canvas'
             }`}
           >
             {isPlaying ? (
-              <Play className="h-3.5 w-3.5 fill-teal-700 text-teal-700" aria-hidden="true" />
+              <Play className="h-3.5 w-3.5 fill-accent text-accent" aria-hidden="true" />
             ) : (
-              <Timer className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
+              <Timer className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
             )}
             <span className="font-mono tabular-nums">{maxMinutes}m</span>
-            <ChevronDown className="h-3 w-3 text-slate-400" aria-hidden="true" />
+            <ChevronDown className="h-3 w-3 text-ink-subtle" aria-hidden="true" />
           </button>
 
           {openPopover === 'time' && (
-            <div className="absolute left-0 top-full z-50 mt-2 w-72 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl">
+            <div className="absolute left-0 top-full z-50 mt-2 w-72 rounded-panel border border-line bg-surface p-3.5 shadow-popover">
               <TimeSlider
                 value={maxMinutes}
                 isPlaying={isPlaying}
@@ -266,19 +266,19 @@ export function TopCommuteBar({
             type="button"
             aria-expanded={openPopover === 'changes'}
             onClick={() => togglePopover('changes')}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+            className={`inline-flex h-9 items-center gap-1.5 rounded-control border px-2.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-accent ${
               openPopover === 'changes'
-                ? 'border-teal-600 bg-teal-50 text-teal-900'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                ? 'border-accent-border bg-accent-soft text-accent'
+                : 'border-line bg-surface text-ink hover:border-line-strong hover:bg-canvas'
             }`}
           >
-            <ArrowLeftRight className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+            <ArrowLeftRight className="h-3.5 w-3.5 text-ink-subtle" aria-hidden="true" />
             <span>{formatChangesPill(maxChanges)}</span>
-            <ChevronDown className="h-3 w-3 text-slate-400" aria-hidden="true" />
+            <ChevronDown className="h-3 w-3 text-ink-subtle" aria-hidden="true" />
           </button>
 
           {openPopover === 'changes' && (
-            <div className="absolute left-0 top-full z-50 mt-2 w-72 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl">
+            <div className="absolute left-0 top-full z-50 mt-2 w-72 rounded-panel border border-line bg-surface p-3.5 shadow-popover">
               <ChangesSlider value={maxChanges} onChange={onChangeMaxChanges} />
             </div>
           )}
@@ -290,25 +290,25 @@ export function TopCommuteBar({
             type="button"
             aria-expanded={openPopover === 'schedule'}
             onClick={() => togglePopover('schedule')}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+            className={`inline-flex h-9 items-center gap-1.5 rounded-control border px-2.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-accent ${
               openPopover === 'schedule'
-                ? 'border-teal-600 bg-teal-50 text-teal-900'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                ? 'border-accent-border bg-accent-soft text-accent'
+                : 'border-line bg-surface text-ink hover:border-line-strong hover:bg-canvas'
             }`}
           >
-            <Clock className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+            <Clock className="h-3.5 w-3.5 text-ink-subtle" aria-hidden="true" />
             <span className="hidden sm:inline">
               {commuteDirection === 'Arriving' ? 'Arr' : 'Dep'}
             </span>
             <span className="font-mono tabular-nums">{commuteTime}</span>
-            <span className="hidden text-[10px] font-medium text-slate-400 lg:inline">
+            <span className="hidden text-[10px] font-medium text-ink-subtle lg:inline">
               {dayType === 'weekday' ? 'Wkday' : 'Wkend'}
             </span>
-            <ChevronDown className="h-3 w-3 text-slate-400" aria-hidden="true" />
+            <ChevronDown className="h-3 w-3 text-ink-subtle" aria-hidden="true" />
           </button>
 
           {openPopover === 'schedule' && (
-            <div className="absolute right-0 top-full z-50 mt-2 w-80 space-y-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl">
+            <div className="absolute right-0 top-full z-50 mt-2 w-80 space-y-3 rounded-panel border border-line bg-surface p-3.5 shadow-popover">
               <CommuteTimeControl
                 direction={commuteDirection}
                 time={commuteTime}
@@ -318,16 +318,16 @@ export function TopCommuteBar({
                 onChangeDayType={onChangeDayType}
               />
               {usage && (
-                <div className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1.5 text-[10px] text-slate-600">
+                <div className="flex items-center justify-between rounded-control bg-canvas px-2.5 py-1.5 text-[10px] text-ink-muted">
                   <span>
                     Street Shapes (Valhalla):{' '}
-                    <strong className={usage.valhallaHealthy ? 'text-emerald-700' : 'text-slate-500'}>
+                    <strong className={usage.valhallaHealthy ? 'text-signal-new' : 'text-ink-subtle'}>
                       {usage.valhallaHealthy ? 'OSM Streets Active' : 'Grid Fallback'}
                     </strong>
                   </span>
                   {typeof usage.cachedStreetIsochrones === 'number' &&
                     usage.cachedStreetIsochrones > 0 && (
-                      <span className="font-mono tabular-nums text-slate-500">
+                      <span className="font-mono tabular-nums text-ink-subtle">
                         {usage.cachedStreetIsochrones} cached
                       </span>
                     )}
@@ -344,33 +344,33 @@ export function TopCommuteBar({
               type="button"
               aria-expanded={openPopover === 'presets'}
               onClick={() => togglePopover('presets')}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+              className={`inline-flex h-9 items-center gap-1.5 rounded-control border px-2.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-accent ${
                 openPopover === 'presets' || activePreset
-                  ? 'border-teal-600 bg-teal-50 text-teal-900'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                  ? 'border-accent-border bg-accent-soft text-accent'
+                  : 'border-line bg-surface text-ink hover:border-line-strong hover:bg-canvas'
               }`}
             >
-              <Bookmark className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
+              <Bookmark className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
               <span className="max-w-24 truncate">
                 {activePreset ? activePreset.name : 'Presets'}
               </span>
               {mapperPresets.length > 0 && !activePreset && (
-                <span className="rounded-full bg-slate-100 px-1.5 font-mono text-[10px] text-slate-600">
+                <span className="rounded-pin bg-surface-subtle px-1.5 font-mono text-[10px] text-ink-muted">
                   {mapperPresets.length}
                 </span>
               )}
-              <ChevronDown className="h-3 w-3 text-slate-400" aria-hidden="true" />
+              <ChevronDown className="h-3 w-3 text-ink-subtle" aria-hidden="true" />
             </button>
 
             {openPopover === 'presets' && (
-              <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
+              <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-panel border border-line bg-surface p-3 shadow-popover">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-800">Saved Commute Presets</span>
+                  <span className="text-xs font-bold text-ink">Saved Commute Presets</span>
                   {currentUser ? (
                     <button
                       type="button"
                       onClick={() => setAddingPreset((v) => !v)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                      className="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2 py-0.5 text-[10px] font-semibold text-ink-muted transition hover:border-line-strong hover:bg-canvas hover:text-ink"
                     >
                       <Plus className="h-3 w-3" aria-hidden="true" />
                       Save current
@@ -382,7 +382,7 @@ export function TopCommuteBar({
                         setOpenPopover(null);
                         onOpenAuth('Sign in to save named London Mapper commute filters.');
                       }}
-                      className="text-[11px] font-semibold text-teal-700 hover:underline"
+                      className="text-[11px] font-semibold text-accent hover:underline"
                     >
                       Sign in
                     </button>
@@ -401,10 +401,10 @@ export function TopCommuteBar({
                               onApplyMapperPreset(preset);
                               setOpenPopover(null);
                             }}
-                            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                            className={`inline-flex items-center rounded-pin border px-2.5 py-0.5 text-[11px] font-semibold transition ${
                               isActive
-                                ? 'border-teal-700 bg-teal-700 text-white'
-                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                ? 'border-accent bg-accent text-accent-ink'
+                                : 'border-line bg-surface text-ink hover:border-line-strong hover:bg-canvas'
                             }`}
                           >
                             {preset.name}
@@ -413,7 +413,7 @@ export function TopCommuteBar({
                             type="button"
                             onClick={() => onDeletePreset(preset.id)}
                             aria-label={`Delete saved commute filter ${preset.name}`}
-                            className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                            className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-ink-subtle hover:bg-surface-subtle hover:text-ink"
                           >
                             <X className="h-2.5 w-2.5" aria-hidden="true" />
                           </button>
@@ -424,14 +424,14 @@ export function TopCommuteBar({
                 )}
 
                 {currentUser && mapperPresets.length === 0 && !addingPreset && (
-                  <p className="mt-2 text-[11px] text-slate-400">
+                  <p className="mt-2 text-[11px] text-ink-subtle">
                     Save your destination &amp; travel-time presets here to reuse or pair with rental filters.
                   </p>
                 )}
 
                 {addingPreset && currentUser && (
                   <form
-                    className="mt-2.5 flex items-center gap-1.5 border-t border-slate-100 pt-2.5"
+                    className="mt-2.5 flex items-center gap-1.5 border-t border-line pt-2.5"
                     onSubmit={(e) => {
                       e.preventDefault();
                       const trimmed = newPresetName.trim();
@@ -446,11 +446,11 @@ export function TopCommuteBar({
                       value={newPresetName}
                       onChange={(e) => setNewPresetName(e.target.value)}
                       placeholder="e.g. King's Cross 30m"
-                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                      className="min-w-0 flex-1 rounded-control border border-line bg-surface px-2 py-1 text-xs text-ink focus:border-accent focus:outline-none"
                     />
                     <button
                       type="submit"
-                      className="rounded-lg bg-teal-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-teal-800"
+                      className="rounded-control bg-accent px-2.5 py-1 text-xs font-semibold text-accent-ink hover:bg-accent-hover"
                     >
                       Save
                     </button>
@@ -499,9 +499,9 @@ export function TopCommuteBar({
             <button
               type="button"
               onClick={() => onOpenAuth()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-800 shadow-xs transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-teal-700"
+              className="inline-flex h-9 items-center gap-1.5 rounded-control border border-line bg-surface px-3.5 text-xs font-semibold text-ink shadow-surface transition hover:border-line-strong hover:bg-canvas focus-visible:outline-2 focus-visible:outline-accent"
             >
-              <LogIn className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
+              <LogIn className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
               Sign in
             </button>
           ))}

@@ -37,18 +37,18 @@ export function TimeSlider({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <label htmlFor={inputId} className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+        <label htmlFor={inputId} className="text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
           Max Travel Time
         </label>
         <div className="flex items-center gap-2">
-          <span className="font-mono text-sm font-bold tabular-nums text-teal-800">
+          <span className="font-mono text-sm font-bold tabular-nums text-accent">
             {value} min
           </span>
           <button
             type="button"
             onClick={onTogglePlay}
             aria-label={isPlaying ? 'Pause time growth animation' : 'Play time growth animation'}
-            className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+            className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-control border border-line bg-surface px-2 py-1 text-xs font-medium text-ink shadow-surface transition hover:border-line-strong hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
             {isPlaying ? (
               <>
@@ -80,14 +80,14 @@ export function TimeSlider({
         />
 
         {/* Tick graduations */}
-        <div className="-mt-1 flex items-center justify-between px-0.5 font-mono text-[10px] tabular-nums text-slate-400">
+        <div className="-mt-1 flex items-center justify-between px-0.5 font-mono text-[10px] tabular-nums text-ink-subtle">
           {TICK_MARKS.map((tick) => (
             <button
               key={tick}
               type="button"
               onClick={() => onChange(tick)}
-              className={`rounded px-0.5 transition hover:text-teal-700 focus-visible:outline-2 focus-visible:outline-teal-700 ${
-                value === tick ? 'font-bold text-teal-700' : ''
+              className={`rounded px-0.5 transition hover:text-accent focus-visible:outline-2 focus-visible:outline-accent ${
+                value === tick ? 'font-bold text-accent' : ''
               }`}
             >
               {tick}m
@@ -104,10 +104,10 @@ export function TimeSlider({
               key={preset}
               type="button"
               onClick={() => onChange(preset)}
-              className={`min-h-7 flex-1 rounded-md px-2 py-1 font-mono text-xs font-medium tabular-nums transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+              className={`min-h-7 flex-1 rounded-control px-2 py-1 font-mono text-xs font-semibold tabular-nums transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                 active
-                  ? 'bg-teal-700 text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                  ? 'bg-accent text-accent-ink shadow-surface'
+                  : 'bg-surface-subtle text-ink-muted hover:text-ink'
               }`}
             >
               {preset}m

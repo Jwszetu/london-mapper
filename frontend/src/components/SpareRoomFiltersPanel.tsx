@@ -115,7 +115,7 @@ function CheckPill({
     <label
       className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition select-none ${
         checked
-          ? 'border-teal-600 bg-teal-50 text-teal-900'
+          ? 'border-accent-border bg-accent-soft text-accent'
           : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
       }`}
     >
@@ -123,7 +123,7 @@ function CheckPill({
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="h-3 w-3 accent-teal-700"
+        className="h-3 w-3 accent-accent"
       />
       <span>{label}</span>
     </label>
@@ -181,9 +181,9 @@ export function SpareRoomFiltersPanel({
           type="button"
           onClick={() => setExpanded(true)}
           aria-expanded={false}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-teal-700"
+          className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-accent"
         >
-          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-600 text-white shadow-xs">
+          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-ink shadow-surface">
             <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
           </span>
           <div className="min-w-0">
@@ -192,7 +192,7 @@ export function SpareRoomFiltersPanel({
                 SpareRoom Filters
               </span>
               {activeCount > 0 && (
-                <span className="rounded-full bg-teal-700 px-1.5 py-0.25 font-mono text-[10px] font-semibold text-white">
+                <span className="rounded-full bg-accent px-1.5 py-0.25 font-mono text-[10px] font-semibold text-accent-ink">
                   {activeCount}
                 </span>
               )}
@@ -213,7 +213,7 @@ export function SpareRoomFiltersPanel({
               aria-pressed={showFreshness}
               title={showFreshness ? 'Hide postcode scan freshness heatmap' : 'Show postcode scan freshness heatmap'}
               aria-label={showFreshness ? 'Hide postcode scan freshness heatmap' : 'Show postcode scan freshness heatmap'}
-              className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+              className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition focus-visible:outline-2 focus-visible:outline-accent ${
                 showFreshness
                   ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
                   : 'border-slate-200 bg-white text-slate-400 hover:text-slate-700'
@@ -228,9 +228,9 @@ export function SpareRoomFiltersPanel({
             aria-pressed={showListings}
             title={showListings ? 'Hide rental pins on map' : 'Show rental pins on map'}
             aria-label={showListings ? 'Hide rental pins on map' : 'Show rental pins on map'}
-            className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+            className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition focus-visible:outline-2 focus-visible:outline-accent ${
               showListings
-                ? 'border-rose-200 bg-rose-50 text-rose-700'
+                ? 'border-accent-border bg-accent-soft text-accent'
                 : 'border-slate-200 bg-white text-slate-400 hover:text-slate-700'
             }`}
           >
@@ -245,7 +245,7 @@ export function SpareRoomFiltersPanel({
             onClick={() => setExpanded(true)}
             title="Expand SpareRoom filters"
             aria-label="Expand SpareRoom filters"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800 focus-visible:outline-2 focus-visible:outline-teal-700"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800 focus-visible:outline-2 focus-visible:outline-accent"
           >
             <ChevronDown className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -267,7 +267,7 @@ export function SpareRoomFiltersPanel({
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 px-3.5 py-2.5">
         {docked ? (
           <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
-            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-600 text-white shadow-xs">
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-ink shadow-surface">
               <Home className="h-4 w-4" aria-hidden="true" />
             </span>
             <div className="min-w-0">
@@ -276,7 +276,7 @@ export function SpareRoomFiltersPanel({
                   Rental Filters
                 </h2>
                 {activeCount > 0 && (
-                  <span className="rounded-full bg-teal-700 px-1.5 py-0.25 font-mono text-[10px] font-semibold text-white">
+                  <span className="rounded-full bg-accent px-1.5 py-0.25 font-mono text-[10px] font-semibold text-accent-ink">
                     {activeCount}
                   </span>
                 )}
@@ -293,9 +293,9 @@ export function SpareRoomFiltersPanel({
             type="button"
             onClick={() => setExpanded(false)}
             aria-expanded={true}
-            className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-teal-700"
+            className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-accent"
           >
-            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-600 text-white shadow-xs">
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-ink shadow-surface">
               <Home className="h-4 w-4" aria-hidden="true" />
             </span>
             <div className="min-w-0">
@@ -304,7 +304,7 @@ export function SpareRoomFiltersPanel({
                   SpareRoom Filters
                 </h2>
                 {activeCount > 0 && (
-                  <span className="rounded-full bg-teal-700 px-1.5 py-0.25 font-mono text-[10px] font-semibold text-white">
+                  <span className="rounded-full bg-accent px-1.5 py-0.25 font-mono text-[10px] font-semibold text-accent-ink">
                     {activeCount}
                   </span>
                 )}
@@ -326,7 +326,7 @@ export function SpareRoomFiltersPanel({
               aria-pressed={showFreshness}
               title={showFreshness ? 'Hide postcode scan freshness heatmap' : 'Show postcode scan freshness heatmap'}
               aria-label={showFreshness ? 'Hide postcode scan freshness heatmap' : 'Show postcode scan freshness heatmap'}
-              className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+              className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition focus-visible:outline-2 focus-visible:outline-accent ${
                 showFreshness
                   ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
                   : 'border-slate-200 bg-white text-slate-400 hover:text-slate-700'
@@ -341,9 +341,9 @@ export function SpareRoomFiltersPanel({
             aria-pressed={showListings}
             title={showListings ? 'Hide rental pins on map' : 'Show rental pins on map'}
             aria-label={showListings ? 'Hide rental pins on map' : 'Show rental pins on map'}
-            className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+            className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition focus-visible:outline-2 focus-visible:outline-accent ${
               showListings
-                ? 'border-rose-200 bg-rose-50 text-rose-700'
+                ? 'border-accent-border bg-accent-soft text-accent'
                 : 'border-slate-200 bg-white text-slate-400 hover:text-slate-700'
             }`}
           >
@@ -358,7 +358,7 @@ export function SpareRoomFiltersPanel({
             onClick={() => (docked ? onCollapseSidebar?.() : setExpanded(false))}
             title={docked ? 'Collapse filters sidebar' : 'Collapse SpareRoom filters'}
             aria-label={docked ? 'Collapse filters sidebar' : 'Collapse SpareRoom filters'}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800 focus-visible:outline-2 focus-visible:outline-teal-700"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800 focus-visible:outline-2 focus-visible:outline-accent"
           >
             {docked ? (
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -376,7 +376,7 @@ export function SpareRoomFiltersPanel({
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700">
-                <Bookmark className="h-3 w-3 text-rose-600" aria-hidden="true" />
+                <Bookmark className="h-3 w-3 text-accent" aria-hidden="true" />
                 Saved SpareRoom Filters
               </span>
               {currentUser ? (
@@ -394,7 +394,7 @@ export function SpareRoomFiltersPanel({
                   onClick={() =>
                     onRequestAuth('Sign in to save named SpareRoom filter presets.')
                   }
-                  className="text-[10px] font-semibold text-teal-700 hover:underline"
+                  className="text-[10px] font-semibold text-accent hover:underline"
                 >
                   Sign in to save
                 </button>
@@ -412,7 +412,7 @@ export function SpareRoomFiltersPanel({
                         onClick={() => onApplySpareRoomPreset(preset)}
                         className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition ${
                           active
-                            ? 'border-rose-600 bg-rose-600 text-white'
+                            ? 'border-accent bg-accent text-accent-ink'
                             : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                         }`}
                       >
@@ -455,11 +455,11 @@ export function SpareRoomFiltersPanel({
                   value={newPresetName}
                   onChange={(e) => setNewPresetName(e.target.value)}
                   placeholder="Preset name (e.g. En-suite <£1100)"
-                  className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-900 focus:border-rose-600 focus:outline-none"
+                  className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-900 focus:border-accent focus:outline-none"
                 />
                 <button
                   type="submit"
-                  className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+                  className="rounded-lg bg-accent px-2.5 py-1 text-[11px] font-semibold text-accent-ink hover:bg-accent-hover"
                 >
                   Save
                 </button>
@@ -483,7 +483,7 @@ export function SpareRoomFiltersPanel({
                 onClick={() =>
                   onRequestAuth('Sign in to create your own shortlist groups and save listings.')
                 }
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-teal-800"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-accent px-2.5 py-1 text-[11px] font-semibold text-accent-ink transition hover:bg-accent-hover"
               >
                 <LogIn className="h-3 w-3" aria-hidden="true" />
                 Sign in
@@ -501,9 +501,9 @@ export function SpareRoomFiltersPanel({
                       selectedGroupId: filters.onlySaved ? undefined : filters.selectedGroupId,
                     })
                   }
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition focus-visible:outline-2 focus-visible:outline-accent ${
                     filters.onlySaved || filters.selectedGroupId
-                      ? 'border-rose-600 bg-rose-600 text-white shadow-2xs'
+                      ? 'border-accent bg-accent text-accent-ink shadow-2xs'
                       : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                   }`}
                 >
@@ -527,7 +527,7 @@ export function SpareRoomFiltersPanel({
                   <button
                     type="button"
                     onClick={() => setAddingGroup((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-teal-700"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-accent"
                   >
                     <Plus className="h-3 w-3" aria-hidden="true" />
                     Group
@@ -557,7 +557,7 @@ export function SpareRoomFiltersPanel({
                               ? { backgroundColor: g.color, borderColor: g.color, color: '#ffffff' }
                               : { borderColor: `${g.color}55` }
                           }
-                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition focus-visible:outline-2 focus-visible:outline-accent ${
                             active ? 'shadow-2xs' : 'bg-white text-slate-700 hover:bg-slate-50'
                           }`}
                         >
@@ -606,11 +606,11 @@ export function SpareRoomFiltersPanel({
                       value={newGroupName}
                       onChange={(e) => setNewGroupName(e.target.value)}
                       placeholder="Group name (e.g. Top Picks)"
-                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-900 focus:border-teal-600 focus:outline-none"
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-900 focus:border-accent focus:outline-none"
                     />
                     <button
                       type="submit"
-                      className="rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-teal-800"
+                      className="rounded-lg bg-accent px-2.5 py-1 text-[11px] font-semibold text-accent-ink hover:bg-accent-hover"
                     >
                       Add
                     </button>
@@ -674,7 +674,7 @@ export function SpareRoomFiltersPanel({
                   onChange={(e) =>
                     patch({ minRentPcm: e.target.value ? Number(e.target.value) : undefined })
                   }
-                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs text-slate-900 focus:border-accent focus:outline-none"
                 />
               </label>
               <label className="block">
@@ -688,7 +688,7 @@ export function SpareRoomFiltersPanel({
                   onChange={(e) =>
                     patch({ maxRentPcm: e.target.value ? Number(e.target.value) : undefined })
                   }
-                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs text-slate-900 focus:border-accent focus:outline-none"
                 />
               </label>
             </div>
@@ -740,7 +740,7 @@ export function SpareRoomFiltersPanel({
                   onChange={(e) =>
                     patch({ roomType: e.target.value as SpareRoomFilters['roomType'] })
                   }
-                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-accent focus:outline-none"
                 >
                   <option value="">Any</option>
                   <option value="double">Double</option>
@@ -755,7 +755,7 @@ export function SpareRoomFiltersPanel({
                   onChange={(e) =>
                     patch({ furnished: e.target.value as SpareRoomFilters['furnished'] })
                   }
-                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-accent focus:outline-none"
                 >
                   <option value="">Any</option>
                   <option value="Y">Furnished</option>
@@ -772,7 +772,7 @@ export function SpareRoomFiltersPanel({
                   onChange={(e) =>
                     patch({ minBeds: Number(e.target.value) || undefined })
                   }
-                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-xs text-slate-900 focus:border-accent focus:outline-none"
                 >
                   <option value={0}>Any</option>
                   {[1, 2, 3, 4, 5].map((b) => (
@@ -790,7 +790,7 @@ export function SpareRoomFiltersPanel({
                   onChange={(e) =>
                     patch({ maxBeds: Number(e.target.value) || undefined })
                   }
-                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-xs text-slate-900 focus:border-accent focus:outline-none"
                 >
                   <option value={0}>Any</option>
                   {[1, 2, 3, 4, 5, 6].map((b) => (
@@ -808,7 +808,7 @@ export function SpareRoomFiltersPanel({
                   onChange={(e) =>
                     patch({ maxFlatmates: Number(e.target.value) || undefined })
                   }
-                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-xs text-slate-900 focus:border-accent focus:outline-none"
                 >
                   <option value={0}>Any</option>
                   {[1, 2, 3, 4, 5].map((m) => (
@@ -835,7 +835,7 @@ export function SpareRoomFiltersPanel({
                 placeholder="e.g. balcony, garden, desk…"
                 value={filters.keyword ?? ''}
                 onChange={(e) => patch({ keyword: e.target.value })}
-                className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-accent focus:outline-none"
               />
             </label>
           </div>
@@ -856,7 +856,7 @@ export function SpareRoomFiltersPanel({
                   onChange={(e) =>
                     patch({ minTermMonths: Number(e.target.value) || undefined })
                   }
-                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-accent focus:outline-none"
                 >
                   <option value={0}>No min</option>
                   {[1, 2, 3, 4, 5, 6, 9, 12].map((m) => (
@@ -874,7 +874,7 @@ export function SpareRoomFiltersPanel({
                   onChange={(e) =>
                     patch({ maxTermMonths: Number(e.target.value) || undefined })
                   }
-                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-accent focus:outline-none"
                 >
                   <option value={0}>No max</option>
                   {[1, 2, 3, 4, 5, 6, 9, 12].map((m) => (
@@ -893,7 +893,7 @@ export function SpareRoomFiltersPanel({
                 onChange={(e) =>
                   patch({ daysAvailable: e.target.value as SpareRoomFilters['daysAvailable'] })
                 }
-                className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-accent focus:outline-none"
               >
                 <option value="">Any</option>
                 <option value="7 days a week">7 days a week</option>
@@ -952,7 +952,7 @@ export function SpareRoomFiltersPanel({
                 onChange={(e) =>
                   patch({ postedBy: e.target.value as SpareRoomFilters['postedBy'] })
                 }
-                className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-accent focus:outline-none"
               >
                 <option value="">Anyone</option>
                 <option value="flatmates">Current flatmates</option>
@@ -979,7 +979,7 @@ export function SpareRoomFiltersPanel({
                   onChange={(e) =>
                     patch({ roomsFor: e.target.value as SpareRoomFilters['roomsFor'] })
                   }
-                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-accent focus:outline-none"
                 >
                   <option value="">Anyone</option>
                   <option value="females">Females</option>
@@ -995,7 +995,7 @@ export function SpareRoomFiltersPanel({
                   onChange={(e) =>
                     patch({ shareType: e.target.value as SpareRoomFilters['shareType'] })
                   }
-                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-accent focus:outline-none"
                 >
                   <option value="">Any</option>
                   <option value="P">Professionals</option>
@@ -1012,7 +1012,7 @@ export function SpareRoomFiltersPanel({
                   onChange={(e) =>
                     patch({ genderFilter: e.target.value as SpareRoomFilters['genderFilter'] })
                   }
-                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-accent focus:outline-none"
                 >
                   <option value="">Any</option>
                   <option value="mixed">Mixed</option>
@@ -1028,7 +1028,7 @@ export function SpareRoomFiltersPanel({
                   onChange={(e) =>
                     patch({ smoking: e.target.value as SpareRoomFilters['smoking'] })
                   }
-                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-accent focus:outline-none"
                 >
                   <option value="">Don&apos;t mind</option>
                   <option value="N">Non-smoking</option>
@@ -1049,7 +1049,7 @@ export function SpareRoomFiltersPanel({
                   onChange={(e) =>
                     patch({ minAge: e.target.value ? Number(e.target.value) : undefined })
                   }
-                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs text-slate-900 focus:border-accent focus:outline-none"
                 />
               </label>
               <label className="block">
@@ -1063,7 +1063,7 @@ export function SpareRoomFiltersPanel({
                   onChange={(e) =>
                     patch({ maxAge: e.target.value ? Number(e.target.value) : undefined })
                   }
-                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                  className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs text-slate-900 focus:border-accent focus:outline-none"
                 />
               </label>
             </div>
@@ -1100,7 +1100,7 @@ export function SpareRoomFiltersPanel({
           type="button"
           disabled={activeCount === 0}
           onClick={onResetFilters}
-          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-teal-700 disabled:opacity-40"
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"
         >
           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
           Reset filters

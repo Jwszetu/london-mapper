@@ -44,26 +44,26 @@ export function SettingsPopover({
         aria-expanded={open}
         aria-label="Routing settings"
         title="Routing settings"
-        className={`inline-flex min-h-7 min-w-7 items-center justify-center rounded-lg border transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+        className={`inline-flex h-9 w-9 items-center justify-center rounded-control border transition focus-visible:outline-2 focus-visible:outline-accent ${
           open || useGoogleRoutes
-            ? 'border-teal-300 bg-teal-50 text-teal-800'
-            : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+            ? 'border-accent-border bg-accent-soft text-accent'
+            : 'border-line bg-surface text-ink-muted hover:border-line-strong hover:bg-canvas hover:text-ink'
         }`}
       >
         <Settings className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
 
       {open && (
-        <div className="absolute right-0 top-9 z-50 w-72 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl">
-          <div className="mb-2.5 text-xs font-bold text-slate-900">Routing Settings</div>
+        <div className="absolute right-0 top-11 z-50 w-72 rounded-panel border border-line bg-surface p-3.5 shadow-popover">
+          <div className="mb-2.5 text-xs font-bold text-ink">Routing Settings</div>
 
           <div className="space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="text-xs font-semibold text-slate-800">
+                <div className="text-xs font-semibold text-ink">
                   Enable Google Routes API
                 </div>
-                <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
+                <p className="mt-0.5 text-[11px] leading-snug text-ink-muted">
                   Off by default (uses free TfL + Valhalla + OSM). Turn on to use Google Routes for
                   station-to-address route details.
                 </p>
@@ -74,12 +74,12 @@ export function SettingsPopover({
                 aria-checked={useGoogleRoutes && hasKey}
                 disabled={!hasKey}
                 onClick={() => onToggleGoogleRoutes(!useGoogleRoutes)}
-                className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:cursor-not-allowed disabled:opacity-40 ${
-                  useGoogleRoutes && hasKey ? 'bg-teal-700' : 'bg-slate-200'
+                className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40 ${
+                  useGoogleRoutes && hasKey ? 'bg-accent' : 'bg-line'
                 }`}
               >
                 <span
-                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition ${
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-surface shadow-surface transition ${
                     useGoogleRoutes && hasKey ? 'translate-x-4.5' : 'translate-x-1'
                   }`}
                 />
@@ -87,16 +87,16 @@ export function SettingsPopover({
             </div>
 
             {usage && (
-              <div className="rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-2 text-[11px] text-slate-600">
+              <div className="rounded-control border border-line bg-canvas px-2.5 py-2 text-[11px] text-ink-muted">
                 <div className="flex items-center justify-between">
                   <span>Google Key:</span>
-                  <span className={hasKey ? 'font-semibold text-emerald-700' : 'text-slate-400'}>
+                  <span className={hasKey ? 'font-semibold text-signal-new' : 'text-ink-subtle'}>
                     {hasKey ? 'Configured in .env' : 'Not configured'}
                   </span>
                 </div>
                 <div className="mt-1 flex items-center justify-between">
                   <span>Monthly Quota ({usage.month}):</span>
-                  <span className="font-mono font-semibold tabular-nums text-slate-800">
+                  <span className="font-mono font-semibold tabular-nums text-ink">
                     {usage.used.toLocaleString()} / {usage.limit.toLocaleString()}
                   </span>
                 </div>

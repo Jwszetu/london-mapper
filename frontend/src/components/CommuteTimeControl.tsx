@@ -37,18 +37,18 @@ export function CommuteTimeControl({
       <div className="flex items-center justify-between gap-2">
         <label
           htmlFor={timeInputId}
-          className="text-xs font-semibold uppercase tracking-wider text-slate-500"
+          className="text-[11px] font-semibold uppercase tracking-wider text-ink-subtle"
         >
           Commute Schedule
         </label>
-        <div className="inline-flex rounded-md bg-slate-100 p-0.5 text-[11px] font-medium">
+        <div className="inline-flex rounded-control border border-line bg-surface-subtle p-0.5 text-[11px] font-semibold">
           <button
             type="button"
             onClick={() => onChangeDayType('weekday')}
-            className={`min-h-6 rounded px-2 transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+            className={`min-h-6 rounded-[6px] px-2 transition focus-visible:outline-2 focus-visible:outline-accent ${
               dayType === 'weekday'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-500 hover:text-slate-800'
+                ? 'bg-surface text-ink shadow-surface'
+                : 'text-ink-muted hover:text-ink'
             }`}
           >
             Weekday
@@ -56,10 +56,10 @@ export function CommuteTimeControl({
           <button
             type="button"
             onClick={() => onChangeDayType('weekend')}
-            className={`min-h-6 rounded px-2 transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+            className={`min-h-6 rounded-[6px] px-2 transition focus-visible:outline-2 focus-visible:outline-accent ${
               dayType === 'weekend'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-500 hover:text-slate-800'
+                ? 'bg-surface text-ink shadow-surface'
+                : 'text-ink-muted hover:text-ink'
             }`}
           >
             Weekend
@@ -68,14 +68,14 @@ export function CommuteTimeControl({
       </div>
 
       <div className="flex items-center gap-1.5">
-        <div className="grid flex-1 grid-cols-2 rounded-lg bg-slate-100 p-0.5 text-xs font-medium">
+        <div className="grid flex-1 grid-cols-2 rounded-control border border-line bg-surface-subtle p-0.5 text-xs font-semibold">
           <button
             type="button"
             onClick={() => handleDirectionClick('Arriving')}
-            className={`min-h-8 rounded-md px-2 transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+            className={`min-h-8 rounded-[6px] px-2 transition focus-visible:outline-2 focus-visible:outline-accent ${
               direction === 'Arriving'
-                ? 'bg-teal-700 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-accent text-accent-ink shadow-surface'
+                : 'text-ink-muted hover:text-ink'
             }`}
           >
             Arrive by
@@ -83,10 +83,10 @@ export function CommuteTimeControl({
           <button
             type="button"
             onClick={() => handleDirectionClick('Departing')}
-            className={`min-h-8 rounded-md px-2 transition focus-visible:outline-2 focus-visible:outline-teal-700 ${
+            className={`min-h-8 rounded-[6px] px-2 transition focus-visible:outline-2 focus-visible:outline-accent ${
               direction === 'Departing'
-                ? 'bg-teal-700 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-accent text-accent-ink shadow-surface'
+                : 'text-ink-muted hover:text-ink'
             }`}
           >
             Leave at
@@ -95,7 +95,7 @@ export function CommuteTimeControl({
 
         <div className="relative flex items-center">
           <Clock
-            className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400"
+            className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-subtle"
             aria-hidden="true"
           />
           <input
@@ -103,7 +103,7 @@ export function CommuteTimeControl({
             type="time"
             value={time}
             onChange={(e) => onChangeTime(e.target.value || '09:00')}
-            className="min-h-9 w-28 rounded-lg border border-slate-200 bg-white py-1 pl-7 pr-2 font-mono text-xs font-semibold tabular-nums text-slate-800 shadow-xs focus:border-teal-600 focus:outline-2 focus:outline-teal-600/20"
+            className="min-h-9 w-28 rounded-control border border-line bg-surface py-1 pl-7 pr-2 font-mono text-xs font-semibold tabular-nums text-ink shadow-surface focus:border-accent focus:outline-2 focus:outline-accent/20"
           />
         </div>
       </div>
