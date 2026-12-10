@@ -65,6 +65,15 @@ jobs:
       - name: Verify live stack health
         working-directory: /home/jowi/london-mapper
         run: |
-          sleep 3
           docker compose ps
-          curl -fsS http://127.0.0.1:5173/api/health
+          for i in $(seq 1 15); do
+            if curl -fsS http://127.0.0.1:5173/api/health; then
+              echo ""
+              exit 0
+            fi
+            echo "Waiting for backend health ($i/15)..."
+            sleep 2
+          done
+          echo "Health check failed — recent backend logs:"
+          docker compose logs --tail=30 backend
+          exit 1

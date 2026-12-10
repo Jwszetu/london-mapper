@@ -21,8 +21,6 @@ const OPTIONS: {
 
 export function ModePillbox({
   mode,
-  rentalCount,
-  stayCount,
   compact = false,
   onChangeMode,
 }: ModePillboxProps) {
@@ -41,7 +39,6 @@ export function ModePillbox({
         {OPTIONS.map(({ value, label, Icon }) => {
           const inputId = `${groupName}-${value}`;
           const active = mode === value;
-          const count = value === 'rental' ? rentalCount : stayCount;
           return (
             <div key={value} className="relative">
               <input
@@ -67,17 +64,6 @@ export function ModePillbox({
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>{label}</span>
-                {typeof count === 'number' && count > 0 && (
-                  <span
-                    className={`rounded-full px-1.5 py-0.25 font-mono text-[10px] font-semibold tabular-nums ${
-                      active
-                        ? 'bg-white/20 text-white'
-                        : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    {count}
-                  </span>
-                )}
               </label>
             </div>
           );
