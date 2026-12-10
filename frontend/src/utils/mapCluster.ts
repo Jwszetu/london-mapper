@@ -21,6 +21,7 @@ export interface MapCluster {
 
 export interface MapMarkerResult {
   pills: MatchedListing[];
+  dots: MatchedListing[];
   clusters: MapCluster[];
   totalInView: number;
   shownCount: number;
@@ -38,9 +39,9 @@ export const MAP_PIN_LIMIT_OPTIONS: { value: MapPinLimit; label: string }[] = [
 ];
 
 export const DEFAULT_MAP_PIN_LIMIT: MapPinLimit = 200;
+export const CLUSTER_TRIGGER_COUNT = 200;
+export const MIN_CLUSTER_POINTS = 10;
 export const SUPERCLUSTER_MAX_ZOOM = 15;
-const SUPERCLUSTER_RADIUS = 56;
-const MIN_CLUSTER_POINTS = 2;
 
 interface LeafPointProps {
   listingId: string;
@@ -68,9 +69,10 @@ export interface SuperclusterBundle {
 }
 
 /**
- * Builds a progressive hierarchical Supercluster k-d tree over listings so
- * nearby pins merge cleanly into numbered cluster badges and split smoothly
- * on every zoom step (10 -> 11 -> 12 -> 13 -> 14 -> 15).
+ * Builds a progressive hierarchical Supercluster k-d tree over all matched listings
+ * so clusters split smoothly on every integer zoom step (10 -> 11 -> 12 -> 13 -> 14 -> 15).
+ * Only forms clusters when at least `MIN_CLUSTER_POINTS` (10) listings are grouped together;
+ * smaller pockets are left split out as individual listings.
  */
 export function buildSuperclusterIndex(
   rankedListings: MatchedListing[]
@@ -107,7 +109,7 @@ export function buildSuperclusterIndex(
   }
 
   const index = new Supercluster<LeafPointProps, ClusterAggProps>({
-    radius: SUPERCLUSTER_RADIUS,
+    radius: 62,
     maxZoom: SUPERCLUSTER_MAX_ZOOM,
     minPoints: MIN_CLUSTER_POINTS,
     map: (props): ClusterAggProps => ({
@@ -148,11 +150,94 @@ function pointInBounds(lon: number, lat: number, bounds: MapBounds | null): bool
   );
 }
 
+function lonToWorldX(lon: number, scale: number): number {
+  return ((lon + 180) / 360) * scale;
+}
+
+function latToWorldY(lat: number, scale: number): number {
+  const sin = Math.sin((lat * Math.PI) / 180);
+  const clamped = Math.max(-0.9999, Math.min(0.9999, sin));
+  return (0.5 - Math.log((1 + clamped) / (1 - clamped)) / (4 * Math.PI)) * scale;
+}
+
+// Half-dimensions of a price pill marker in screen pixels for collision avoidance
+const PILL_HALF_W = 36;
+const PILL_HALF_H = 15;
+
 /**
- * Pure progressive Supercluster layout:
- * - Respects the user's `pinLimit` cap within the unobstructed viewport (`50/100/200/500/All`).
- * - Clusters overlapping pins into numbered circular badges that split on every zoom step.
- * - Renders every unclustered leaf (and any hovered/selected listing) as a full price pill.
+ * Airbnb-style screen-space de-overlapping:
+ * Places priority listings (`pinnedIds`, then `Best Match` rank order) as full non-overlapping
+ * price pills. Any lower-ranked listing whose pill would collide with an already-placed pill
+ * becomes a subtle clickable GPU dot that progressively blooms into a full pill as you zoom in.
+ */
+function deoverlapToPillsAndDots(
+  candidates: MatchedListing[],
+  zoom: number,
+  pinnedIds: Set<string>,
+  obstacles: Array<{ lon: number; lat: number; halfW: number; halfH: number }> = []
+): { pills: MatchedListing[]; dots: MatchedListing[] } {
+  const scale = 256 * Math.pow(2, zoom);
+  const placedBoxes: Array<{ x: number; y: number; halfW: number; halfH: number }> =
+    obstacles.map((o) => ({
+      x: lonToWorldX(o.lon, scale),
+      y: latToWorldY(o.lat, scale),
+      halfW: o.halfW,
+      halfH: o.halfH,
+    }));
+  const pills: MatchedListing[] = [];
+  const dots: MatchedListing[] = [];
+
+  const pinnedFirst: MatchedListing[] = [];
+  const rest: MatchedListing[] = [];
+  for (const m of candidates) {
+    if (pinnedIds.has(m.listing.id)) pinnedFirst.push(m);
+    else rest.push(m);
+  }
+
+  // Always show hovered/selected items as full foreground pills
+  for (const m of pinnedFirst) {
+    const x = lonToWorldX(m.listing.lon, scale);
+    const y = latToWorldY(m.listing.lat, scale);
+    placedBoxes.push({ x, y, halfW: PILL_HALF_W, halfH: PILL_HALF_H });
+    pills.push(m);
+  }
+
+  for (const m of rest) {
+    const x = lonToWorldX(m.listing.lon, scale);
+    const y = latToWorldY(m.listing.lat, scale);
+
+    let collides = false;
+    for (let i = 0; i < placedBoxes.length; i++) {
+      const box = placedBoxes[i];
+      if (
+        Math.abs(x - box.x) < PILL_HALF_W + box.halfW &&
+        Math.abs(y - box.y) < PILL_HALF_H + box.halfH
+      ) {
+        collides = true;
+        break;
+      }
+    }
+
+    if (!collides) {
+      placedBoxes.push({ x, y, halfW: PILL_HALF_W, halfH: PILL_HALF_H });
+      pills.push(m);
+    } else {
+      dots.push(m);
+    }
+  }
+
+  return { pills, dots };
+}
+
+/**
+ * Combined Airbnb-style de-overlapping (A) + Progressive Supercluster (C):
+ *
+ * - Under `<= 200` visible pins (default `200`, or zoomed in under `500`/`All`):
+ *   Renders non-overlapping `Best Match` price pills + clickable GPU dots that progressively
+ *   bloom into full price pills on every zoom notch as screen space opens up.
+ * - Under `> 200` visible pins (`500` or `All` cap below street zoom 15):
+ *   Uses Supercluster's hierarchical k-d tree so clusters split smoothly on every single
+ *   zoom step and dissolve into Airbnb pills + dots as soon as `<= 200` listings are in view.
  */
 export function computeMapMarkers(
   rankedListings: MatchedListing[],
@@ -162,8 +247,8 @@ export function computeMapMarkers(
   supercluster: SuperclusterBundle | null,
   pinLimit: MapPinLimit = DEFAULT_MAP_PIN_LIMIT
 ): MapMarkerResult {
-  if (rankedListings.length === 0 || !supercluster) {
-    return { pills: [], clusters: [], totalInView: 0, shownCount: 0, cappedCount: 0 };
+  if (rankedListings.length === 0) {
+    return { pills: [], dots: [], clusters: [], totalInView: 0, shownCount: 0, cappedCount: 0 };
   }
 
   const inView: MatchedListing[] = [];
@@ -178,31 +263,47 @@ export function computeMapMarkers(
 
   const totalInView = inView.length;
   if (totalInView === 0 && pinnedAll.length === 0) {
-    return { pills: [], clusters: [], totalInView: 0, shownCount: 0, cappedCount: 0 };
+    return { pills: [], dots: [], clusters: [], totalInView: 0, shownCount: 0, cappedCount: 0 };
   }
 
-  const isCapped = pinLimit > 0 && totalInView > pinLimit;
-  const shownCount = isCapped ? pinLimit : totalInView;
-  const cappedCount = Math.max(0, totalInView - shownCount);
+  const effectiveLimit = pinLimit > 0 ? pinLimit : inView.length;
+  const shownInView = Math.min(totalInView, effectiveLimit);
 
-  let activeBundle: SuperclusterBundle = supercluster;
-  if (isCapped) {
-    const topInView = inView.slice(0, pinLimit);
+  // Mode A: Airbnb-style non-overlapping price pills + blooming GPU dots
+  if (
+    shownInView <= CLUSTER_TRIGGER_COUNT ||
+    zoom >= SUPERCLUSTER_MAX_ZOOM ||
+    !supercluster ||
+    !bounds
+  ) {
+    const topInView = inView.slice(0, effectiveLimit);
     const topIds = new Set(topInView.map((m) => m.listing.id));
     const extraPinned = pinnedAll.filter((m) => !topIds.has(m.listing.id));
-    const subBundle = buildSuperclusterIndex([...topInView, ...extraPinned]);
-    if (subBundle) activeBundle = subBundle;
+    const { pills, dots } = deoverlapToPillsAndDots(
+      [...topInView, ...extraPinned],
+      zoom,
+      pinnedIds
+    );
+
+    return {
+      pills,
+      dots,
+      clusters: [],
+      totalInView,
+      shownCount: topInView.length,
+      cappedCount: Math.max(0, totalInView - topInView.length),
+    };
   }
 
-  const queryBBox: [number, number, number, number] = bounds
-    ? [bounds.west, bounds.south, bounds.east, bounds.north]
-    : [-180, -85, 180, 85];
-
-  const rawFeatures = activeBundle.index.getClusters(queryBBox, Math.floor(zoom));
+  // Mode C: Progressive hierarchical Supercluster (> 200 visible pins)
+  const rawFeatures = supercluster.index.getClusters(
+    [bounds.west, bounds.south, bounds.east, bounds.north],
+    Math.floor(zoom)
+  );
 
   const clusters: MapCluster[] = [];
-  const pills: MatchedListing[] = [];
-  const seenPillIds = new Set<string>();
+  const leafListings: MatchedListing[] = [];
+  const seenLeafIds = new Set<string>();
 
   for (const f of rawFeatures) {
     const [lon, lat] = f.geometry.coordinates;
@@ -211,11 +312,25 @@ export function computeMapMarkers(
       | LeafPointProps;
 
     if ('cluster' in props && props.cluster) {
+      // Never render a cluster smaller than MIN_CLUSTER_POINTS — split it into individual pins
+      if (props.point_count < MIN_CLUSTER_POINTS) {
+        const leaves = supercluster.index.getLeaves(props.cluster_id, MIN_CLUSTER_POINTS);
+        for (const leafFeature of leaves) {
+          const leafProps = leafFeature.properties as LeafPointProps;
+          const leaf = supercluster.byId.get(leafProps.listingId);
+          if (leaf && !seenLeafIds.has(leaf.listing.id)) {
+            seenLeafIds.add(leaf.listing.id);
+            leafListings.push(leaf);
+          }
+        }
+        continue;
+      }
+
       let expansionZoom = Math.min(SUPERCLUSTER_MAX_ZOOM, Math.floor(zoom) + 2);
       try {
         expansionZoom = Math.min(
           SUPERCLUSTER_MAX_ZOOM + 0.5,
-          activeBundle.index.getClusterExpansionZoom(props.cluster_id)
+          supercluster.index.getClusterExpansionZoom(props.cluster_id)
         );
       } catch {
         // Fallback zoom if cluster_id unavailable
@@ -236,33 +351,47 @@ export function computeMapMarkers(
         expansionZoom,
       });
     } else {
-      const leaf = activeBundle.byId.get((props as LeafPointProps).listingId);
-      if (leaf && !seenPillIds.has(leaf.listing.id)) {
-        seenPillIds.add(leaf.listing.id);
-        pills.push(leaf);
+      const leaf = supercluster.byId.get((props as LeafPointProps).listingId);
+      if (leaf && !seenLeafIds.has(leaf.listing.id)) {
+        seenLeafIds.add(leaf.listing.id);
+        leafListings.push(leaf);
       }
     }
   }
 
-  // Always show hovered/selected listings as full foreground pills even if inside a cluster
   for (const m of pinnedAll) {
-    if (!seenPillIds.has(m.listing.id)) {
-      seenPillIds.add(m.listing.id);
-      pills.push(m);
+    if (!seenLeafIds.has(m.listing.id)) {
+      seenLeafIds.add(m.listing.id);
+      leafListings.push(m);
     }
   }
 
-  pills.sort(
+  // Keep Best Match / active sort order so top-ranked listings win full price pills
+  leafListings.sort(
     (a, b) =>
-      (activeBundle.rankById.get(a.listing.id) ?? Number.MAX_SAFE_INTEGER) -
-      (activeBundle.rankById.get(b.listing.id) ?? Number.MAX_SAFE_INTEGER)
+      (supercluster.rankById.get(a.listing.id) ?? Number.MAX_SAFE_INTEGER) -
+      (supercluster.rankById.get(b.listing.id) ?? Number.MAX_SAFE_INTEGER)
+  );
+
+  // Reserve cluster badge footprints so price pills never collide on top of a cluster
+  const clusterObstacles = clusters.map((c) => {
+    const r = c.count >= 100 ? 22 : c.count >= 30 ? 20 : 18;
+    return { lon: c.lon, lat: c.lat, halfW: r, halfH: r };
+  });
+
+  const { pills, dots } = deoverlapToPillsAndDots(
+    leafListings,
+    zoom,
+    pinnedIds,
+    clusterObstacles
   );
 
   return {
     pills,
+    dots,
     clusters,
     totalInView,
-    shownCount,
-    cappedCount,
+    shownCount: totalInView,
+    cappedCount: 0,
   };
 }
