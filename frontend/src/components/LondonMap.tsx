@@ -128,7 +128,10 @@ export function LondonMap({
   onBoundsChange,
 }: LondonMapProps) {
   const mapRef = useRef<MapRef>(null);
-  const [zoom, setZoom] = useState(11.6);
+  // labelZoom / layoutZoom only update when the camera settles so pan/zoom does not
+  // thrash React state, remount DOM price pills, or rebuild every deck.gl layer.
+  const [labelZoom, setLabelZoom] = useState(11.6);
+  const [layoutZoom, setLayoutZoom] = useState(11.6);
   const [viewportBounds, setViewportBounds] = useState<MapBounds | null>(null);
   const [pinHoveredListingId, setPinHoveredListingId] = useState<string | null>(null);
   const [hoveredClusterId, setHoveredClusterId] = useState<string | null>(null);
@@ -137,10 +140,29 @@ export function LondonMap({
     y: number;
     matched: MatchedListing;
   } | null>(null);
+  const [hoveredFreshness, setHoveredFreshness] = useState<{
+    x: number;
+    y: number;
+    item: PostcodeFreshness;
+  } | null>(null);
+  const [hoverInfo, setHoverInfo] = useState<{
+    x: number;
+    y: number;
+    station: Station;
+    reachable?: ReachableStation;
+  } | null>(null);
+  const [postcodeShapes, setPostcodeShapes] = useState<PostcodeGeoJSON | null>(
+    () => cachedPostcodeGeoJSON
+  );
 
-  const emitBounds = () => {
+  const syncViewport = () => {
     const map = mapRef.current;
     if (!map) return;
+    const z = map.getZoom();
+    setLabelZoom(z);
+    // Quantize for pill/dot de-overlap so tiny zoom noise does not reshuffle markers
+    setLayoutZoom(Math.round(z * 4) / 4);
+
     const canvas = map.getCanvas?.();
     const rect = canvas?.getBoundingClientRect();
     if (rect && rect.width > 0 && rect.height > 0) {
@@ -170,19 +192,19 @@ export function LondonMap({
     onBoundsChange?.(next);
   };
 
+  const clearTransientMapHover = () => {
+    setDotHoverInfo(null);
+    setHoveredClusterId(null);
+    setPinHoveredListingId(null);
+    setHoverInfo(null);
+    setHoveredFreshness(null);
+  };
+
   // Recompute unobstructed viewport bounds whenever left or right sidebars open/close
   useEffect(() => {
-    emitBounds();
+    syncViewport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leftOffsetPx, rightOffsetPx]);
-  const [hoveredFreshness, setHoveredFreshness] = useState<{
-    x: number;
-    y: number;
-    item: PostcodeFreshness;
-  } | null>(null);
-  const [postcodeShapes, setPostcodeShapes] = useState<PostcodeGeoJSON | null>(
-    () => cachedPostcodeGeoJSON
-  );
 
   // Lazy-load London postcode district polygons only when freshness heatmap is toggled ON
   useEffect(() => {
@@ -211,9 +233,6 @@ export function LondonMap({
     [needsSupercluster, matchedListings]
   );
 
-  // Quantize zoom to 0.25 steps so dots progressively bloom into full price pills on every zoom notch
-  const markerZoom = Math.round(zoom * 4) / 4;
-
   const mapMarkers = useMemo(() => {
     if (!showListings || matchedListings.length === 0) {
       return {
@@ -227,12 +246,14 @@ export function LondonMap({
     }
     const pinned = new Set<string>();
     if (selectedListingId) pinned.add(selectedListingId);
+    // List-panel hover may promote a capped/overlapped listing into a foreground pill.
+    // Map-dot hover must NOT pin (see scatterplot onHover) or pills/dots oscillate every frame.
     if (externalHoveredListingId) pinned.add(externalHoveredListingId);
     if (pinHoveredListingId) pinned.add(pinHoveredListingId);
     return computeMapMarkers(
       matchedListings,
       viewportBounds,
-      markerZoom,
+      layoutZoom,
       pinned,
       superclusterIndex,
       mapPinLimit
@@ -241,7 +262,7 @@ export function LondonMap({
     showListings,
     matchedListings,
     viewportBounds,
-    markerZoom,
+    layoutZoom,
     selectedListingId,
     externalHoveredListingId,
     pinHoveredListingId,
@@ -265,12 +286,6 @@ export function LondonMap({
       lat: f.properties.lat,
     }));
   }, [postcodeShapes]);
-  const [hoverInfo, setHoverInfo] = useState<{
-    x: number;
-    y: number;
-    station: Station;
-    reachable?: ReachableStation;
-  } | null>(null);
 
   const reachableMap = useMemo(() => {
     const map = new globalThis.Map<string, ReachableStation>();
@@ -455,7 +470,7 @@ export function LondonMap({
               pickable: false,
               parameters: flat2DParams,
               getPosition: (d) => [d.lon, d.lat],
-              getText: (d) => (zoom >= 10.6 ? d.postcode : ''),
+              getText: (d) => (labelZoom >= 10.6 ? d.postcode : ''),
               getSize: 10,
               getColor: [15, 23, 42, 215],
               fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
@@ -529,29 +544,30 @@ export function LondonMap({
               parameters: flat2DParams,
               getPosition: (d) => [d.listing.lon, d.listing.lat],
               getRadius: (d) => {
-                if (dotHoverInfo?.matched.listing.id === d.listing.id) return 7.5;
-                return d.savedGroup ? 6 : 5;
+                if (dotHoverInfo?.matched.listing.id === d.listing.id) return 6.5;
+                return d.savedGroup ? 5.5 : 4.5;
               },
-              getLineWidth: 1.75,
+              getLineWidth: 1.5,
               getFillColor: (d) => {
-                if (d.isGone) return [148, 163, 184, 170];
-                if (d.savedGroup) return [...hexToRgb(d.savedGroup.color), 240];
-                if (dotHoverInfo?.matched.listing.id === d.listing.id) return [15, 23, 42, 255];
+                if (d.isGone) return [148, 163, 184, 150];
+                if (d.savedGroup) return [...hexToRgb(d.savedGroup.color), 225];
+                if (dotHoverInfo?.matched.listing.id === d.listing.id) return [15, 23, 42, 240];
                 const band = BAND_PALETTE[d.bandIndex % BAND_PALETTE.length];
-                return [...hexToRgb(band.cssBorder), 235];
+                return [band.stroke[0], band.stroke[1], band.stroke[2], 200];
               },
-              getLineColor: [255, 255, 255, 245],
+              getLineColor: [255, 255, 255, 235],
               updateTriggers: {
                 getRadius: [dotHoverInfo?.matched.listing.id],
                 getFillColor: [dotHoverInfo?.matched.listing.id],
               },
               onHover: (info: PickingInfo<MatchedListing>) => {
+                // Tooltip only — do not call onHoverListing. Promoting the hovered
+                // listing into a DOM pill removes it from this layer and clears hover,
+                // which causes a visible flicker loop while the cursor stays still.
                 if (info.object) {
                   setDotHoverInfo({ x: info.x, y: info.y, matched: info.object });
-                  onHoverListing?.(info.object.listing.id);
                 } else {
                   setDotHoverInfo(null);
-                  onHoverListing?.(null);
                 }
               },
               onClick: (info: PickingInfo<MatchedListing>) => {
@@ -619,8 +635,8 @@ export function LondonMap({
         getPosition: (d) => [d.lon, d.lat],
         getText: (d) => {
           if (d.id === isochrone.destination.id || d.id === hoveredStationId) return d.name;
-          if (zoom >= 12.1) return d.name;
-          if (zoom >= 11.2 && d.lines.length >= 3) return d.name;
+          if (labelZoom >= 12.1) return d.name;
+          if (labelZoom >= 11.2 && d.lines.length >= 3) return d.name;
           return '';
         },
         getSize: (d) => (d.id === isochrone.destination.id ? 13 : 11),
@@ -651,13 +667,12 @@ export function LondonMap({
     reachableMap,
     hoveredStationId,
     inspectedStationId,
-    zoom,
+    labelZoom,
     showListings,
     mapMarkers.dots,
     dotHoverInfo?.matched.listing.id,
     onHoverStation,
     onInspectStation,
-    onHoverListing,
     onSelectListing,
   ]);
 
@@ -665,9 +680,13 @@ export function LondonMap({
     const map = mapRef.current;
     if (!map) return;
     setHoveredClusterId(null);
+    const currentZoom = map.getZoom();
     map.flyTo({
       center: [cluster.lon, cluster.lat],
-      zoom: Math.min(SUPERCLUSTER_MAX_ZOOM + 0.5, Math.max(zoom + 1.2, cluster.expansionZoom)),
+      zoom: Math.min(
+        SUPERCLUSTER_MAX_ZOOM + 0.5,
+        Math.max(currentZoom + 1.2, cluster.expansionZoom)
+      ),
       duration: 420,
     });
   };
@@ -687,9 +706,9 @@ export function LondonMap({
         mapStyle="https://tiles.openfreemap.org/styles/positron"
         canvasContextAttributes={{ antialias: true }}
         cursor={hoverInfo || dotHoverInfo ? 'pointer' : 'grab'}
-        onZoom={(e) => setZoom(e.viewState.zoom)}
-        onLoad={emitBounds}
-        onMoveEnd={emitBounds}
+        onLoad={syncViewport}
+        onMoveStart={clearTransientMapHover}
+        onMoveEnd={syncViewport}
       >
         <DeckOverlay layers={layers} interleaved={false} />
 
@@ -706,17 +725,13 @@ export function LondonMap({
                 : 'Live price on click';
             const sizeClass =
               cluster.count >= 100
-                ? 'h-14 w-14'
-                : cluster.count >= 25
-                  ? 'h-12 w-12'
-                  : 'h-10 w-10';
-            const colorClass = cluster.isShortStay
-              ? isClusterHovered
-                ? 'scale-110 bg-indigo-700 text-white border-white ring-4 ring-indigo-500/35'
-                : 'bg-indigo-600/92 text-white border-white ring-4 ring-indigo-500/20 hover:scale-105 hover:bg-indigo-700'
-              : isClusterHovered
-                ? 'scale-110 bg-teal-800 text-white border-white ring-4 ring-teal-600/35'
-                : 'bg-teal-700/92 text-white border-white ring-4 ring-teal-600/20 hover:scale-105 hover:bg-teal-800';
+                ? 'h-10 min-w-10 px-2.5 text-xs'
+                : cluster.count >= 30
+                  ? 'h-9 min-w-9 px-2 text-xs'
+                  : 'h-8 min-w-8 px-1.5 text-[11px]';
+            const colorClass = isClusterHovered
+              ? 'scale-105 bg-slate-900 text-white border-white shadow-md ring-2 ring-slate-900/20'
+              : 'bg-slate-900/76 text-white/95 border-white/80 shadow-sm backdrop-blur-[3px] ring-1 ring-slate-900/12 hover:scale-105 hover:bg-slate-900/90 hover:border-white';
 
             return (
               <Marker
@@ -728,13 +743,13 @@ export function LondonMap({
               >
                 <div className="relative flex flex-col items-center">
                   {isClusterHovered && (
-                    <div className="pointer-events-none absolute bottom-full left-1/2 z-40 mb-2.5 w-52 -translate-x-1/2 rounded-xl border border-slate-200/90 bg-white/98 px-3 py-2 text-left shadow-xl backdrop-blur-sm">
+                    <div className="pointer-events-none absolute bottom-full left-1/2 z-40 mb-2 w-48 -translate-x-1/2 rounded-xl border border-slate-200/90 bg-white/96 px-3 py-2 text-left shadow-lg backdrop-blur-sm">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-extrabold text-slate-900">
+                        <span className="text-xs font-bold text-slate-900">
                           {cluster.count} {cluster.isShortStay ? 'stays' : 'rentals'}
                         </span>
                         <span
-                          className="rounded-full border px-1.5 py-0.5 text-[10px] font-semibold text-slate-800"
+                          className="rounded-full border px-1.5 py-0.5 text-[10px] font-semibold text-slate-700"
                           style={{
                             backgroundColor: bandColor.cssFill,
                             borderColor: bandColor.cssBorder,
@@ -743,11 +758,11 @@ export function LondonMap({
                           {cluster.bandLabel}
                         </span>
                       </div>
-                      <div className="mt-1 font-mono text-[11px] font-bold tabular-nums text-slate-700">
+                      <div className="mt-1 font-mono text-[11px] font-semibold tabular-nums text-slate-600">
                         {rangeLabel}
                       </div>
-                      <div className="mt-1 text-[10px] font-semibold text-teal-700">
-                        Click to expand cluster
+                      <div className="mt-1 text-[10px] font-medium text-slate-400">
+                        Click to zoom in
                       </div>
                     </div>
                   )}
@@ -767,23 +782,14 @@ export function LondonMap({
                       e.stopPropagation();
                       handleClickCluster(cluster);
                     }}
-                    className={`relative flex flex-col items-center justify-center rounded-full border-2 shadow-lg transition-transform focus-visible:outline-2 focus-visible:outline-teal-700 ${sizeClass} ${colorClass}`}
+                    className={`relative flex items-center justify-center rounded-full border font-sans font-semibold tracking-tight tabular-nums transition-all focus-visible:outline-2 focus-visible:outline-slate-700 ${sizeClass} ${colorClass}`}
                   >
-                    <span className="font-mono text-xs font-extrabold leading-none tabular-nums">
-                      {cluster.count}
-                    </span>
-                    {cluster.minPrice > 0 && cluster.count >= 25 && (
-                      <span className="mt-0.5 font-mono text-[8px] font-bold leading-none opacity-90 tabular-nums">
-                        £{cluster.minPrice}+
-                      </span>
-                    )}
+                    <span className="leading-none">{cluster.count}</span>
                     {cluster.hasSaved && (
                       <span
-                        className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-rose-500 text-[9px] leading-none text-white shadow-xs"
+                        className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border border-white bg-rose-500 shadow-xs"
                         aria-hidden="true"
-                      >
-                        ♥
-                      </span>
+                      />
                     )}
                   </button>
                 </div>
@@ -952,18 +958,18 @@ export function LondonMap({
                           }
                         : undefined
                     }
-                    className={`group flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-extrabold tabular-nums shadow-md transition-transform focus-visible:outline-2 focus-visible:outline-teal-700 ${
+                    className={`group flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums shadow-sm transition-transform focus-visible:outline-2 focus-visible:outline-slate-700 ${
                       m.isGone
                         ? 'border-slate-300 bg-slate-100/90 text-slate-400 line-through opacity-75'
                         : groupColor
                           ? active
-                            ? 'scale-110 ring-2 ring-white'
+                            ? 'scale-110 ring-2 ring-white shadow-md'
                             : 'hover:scale-105'
                           : active
-                            ? 'scale-110 border-slate-900 bg-slate-900 text-white'
+                            ? 'scale-110 border-slate-900 bg-slate-900 text-white shadow-md'
                             : isUnpricedHotel
-                              ? 'border-indigo-300 bg-indigo-50/95 text-indigo-900 hover:scale-105 hover:border-indigo-700'
-                              : 'border-slate-300/90 bg-white text-slate-900 hover:scale-105 hover:border-slate-900'
+                              ? 'border-slate-300/80 bg-white/95 text-slate-700 hover:scale-105 hover:border-slate-700 hover:text-slate-900'
+                              : 'border-slate-300/80 bg-white/96 text-slate-900 hover:scale-105 hover:border-slate-800'
                     }`}
                   >
                     {groupColor && !m.isGone ? (

@@ -40,6 +40,7 @@ export const MAP_PIN_LIMIT_OPTIONS: { value: MapPinLimit; label: string }[] = [
 
 export const DEFAULT_MAP_PIN_LIMIT: MapPinLimit = 200;
 export const CLUSTER_TRIGGER_COUNT = 200;
+export const MIN_CLUSTER_POINTS = 10;
 export const SUPERCLUSTER_MAX_ZOOM = 15;
 
 interface LeafPointProps {
@@ -64,11 +65,14 @@ interface ClusterAggProps {
 export interface SuperclusterBundle {
   index: Supercluster<LeafPointProps, ClusterAggProps>;
   byId: Map<string, MatchedListing>;
+  rankById: Map<string, number>;
 }
 
 /**
  * Builds a progressive hierarchical Supercluster k-d tree over all matched listings
  * so clusters split smoothly on every integer zoom step (10 -> 11 -> 12 -> 13 -> 14 -> 15).
+ * Only forms clusters when at least `MIN_CLUSTER_POINTS` (10) listings are grouped together;
+ * smaller pockets are left split out as individual listings.
  */
 export function buildSuperclusterIndex(
   rankedListings: MatchedListing[]
@@ -76,10 +80,13 @@ export function buildSuperclusterIndex(
   if (rankedListings.length === 0) return null;
 
   const byId = new Map<string, MatchedListing>();
+  const rankById = new Map<string, number>();
   const features: PointFeature<LeafPointProps>[] = [];
 
-  for (const m of rankedListings) {
+  for (let i = 0; i < rankedListings.length; i++) {
+    const m = rankedListings[i];
     byId.set(m.listing.id, m);
+    rankById.set(m.listing.id, i);
     const price = getListingPrice(m.listing);
     const isShortStay =
       m.listing.category === 'short_stay' || m.listing.priceUnit === 'per_night';
@@ -104,7 +111,7 @@ export function buildSuperclusterIndex(
   const index = new Supercluster<LeafPointProps, ClusterAggProps>({
     radius: 62,
     maxZoom: SUPERCLUSTER_MAX_ZOOM,
-    minPoints: 2,
+    minPoints: MIN_CLUSTER_POINTS,
     map: (props): ClusterAggProps => ({
       minPrice: props.minPrice,
       maxPrice: props.maxPrice,
@@ -130,7 +137,7 @@ export function buildSuperclusterIndex(
   });
 
   index.load(features);
-  return { index, byId };
+  return { index, byId, rankById };
 }
 
 function pointInBounds(lon: number, lat: number, bounds: MapBounds | null): boolean {
@@ -166,10 +173,17 @@ const PILL_HALF_H = 15;
 function deoverlapToPillsAndDots(
   candidates: MatchedListing[],
   zoom: number,
-  pinnedIds: Set<string>
+  pinnedIds: Set<string>,
+  obstacles: Array<{ lon: number; lat: number; halfW: number; halfH: number }> = []
 ): { pills: MatchedListing[]; dots: MatchedListing[] } {
   const scale = 256 * Math.pow(2, zoom);
-  const placedBoxes: Array<{ x: number; y: number }> = [];
+  const placedBoxes: Array<{ x: number; y: number; halfW: number; halfH: number }> =
+    obstacles.map((o) => ({
+      x: lonToWorldX(o.lon, scale),
+      y: latToWorldY(o.lat, scale),
+      halfW: o.halfW,
+      halfH: o.halfH,
+    }));
   const pills: MatchedListing[] = [];
   const dots: MatchedListing[] = [];
 
@@ -184,7 +198,7 @@ function deoverlapToPillsAndDots(
   for (const m of pinnedFirst) {
     const x = lonToWorldX(m.listing.lon, scale);
     const y = latToWorldY(m.listing.lat, scale);
-    placedBoxes.push({ x, y });
+    placedBoxes.push({ x, y, halfW: PILL_HALF_W, halfH: PILL_HALF_H });
     pills.push(m);
   }
 
@@ -196,8 +210,8 @@ function deoverlapToPillsAndDots(
     for (let i = 0; i < placedBoxes.length; i++) {
       const box = placedBoxes[i];
       if (
-        Math.abs(x - box.x) < PILL_HALF_W * 2 &&
-        Math.abs(y - box.y) < PILL_HALF_H * 2
+        Math.abs(x - box.x) < PILL_HALF_W + box.halfW &&
+        Math.abs(y - box.y) < PILL_HALF_H + box.halfH
       ) {
         collides = true;
         break;
@@ -205,7 +219,7 @@ function deoverlapToPillsAndDots(
     }
 
     if (!collides) {
-      placedBoxes.push({ x, y });
+      placedBoxes.push({ x, y, halfW: PILL_HALF_W, halfH: PILL_HALF_H });
       pills.push(m);
     } else {
       dots.push(m);
@@ -298,6 +312,20 @@ export function computeMapMarkers(
       | LeafPointProps;
 
     if ('cluster' in props && props.cluster) {
+      // Never render a cluster smaller than MIN_CLUSTER_POINTS — split it into individual pins
+      if (props.point_count < MIN_CLUSTER_POINTS) {
+        const leaves = supercluster.index.getLeaves(props.cluster_id, MIN_CLUSTER_POINTS);
+        for (const leafFeature of leaves) {
+          const leafProps = leafFeature.properties as LeafPointProps;
+          const leaf = supercluster.byId.get(leafProps.listingId);
+          if (leaf && !seenLeafIds.has(leaf.listing.id)) {
+            seenLeafIds.add(leaf.listing.id);
+            leafListings.push(leaf);
+          }
+        }
+        continue;
+      }
+
       let expansionZoom = Math.min(SUPERCLUSTER_MAX_ZOOM, Math.floor(zoom) + 2);
       try {
         expansionZoom = Math.min(
@@ -338,7 +366,25 @@ export function computeMapMarkers(
     }
   }
 
-  const { pills, dots } = deoverlapToPillsAndDots(leafListings, zoom, pinnedIds);
+  // Keep Best Match / active sort order so top-ranked listings win full price pills
+  leafListings.sort(
+    (a, b) =>
+      (supercluster.rankById.get(a.listing.id) ?? Number.MAX_SAFE_INTEGER) -
+      (supercluster.rankById.get(b.listing.id) ?? Number.MAX_SAFE_INTEGER)
+  );
+
+  // Reserve cluster badge footprints so price pills never collide on top of a cluster
+  const clusterObstacles = clusters.map((c) => {
+    const r = c.count >= 100 ? 22 : c.count >= 30 ? 20 : 18;
+    return { lon: c.lon, lat: c.lat, halfW: r, halfH: r };
+  });
+
+  const { pills, dots } = deoverlapToPillsAndDots(
+    leafListings,
+    zoom,
+    pinnedIds,
+    clusterObstacles
+  );
 
   return {
     pills,
