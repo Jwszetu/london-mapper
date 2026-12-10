@@ -8,6 +8,7 @@
 # Node / Frontend
 frontend/node_modules/
 frontend/dist/
+*.tsbuildinfo
 
 # Go / Backend
 backend/bin/
