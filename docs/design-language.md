@@ -66,15 +66,15 @@ Isochrone rings use a calibrated, non-additive 8-step ramp tuned to stay distinc
 
 | Surface Type | Token | Radius | Border / Shadow |
 |--------------|-------|--------|-----------------|
-| Panels, sidebars, cards, modals, popovers, grown hover pins | `--radius-panel` | `10px` (`rounded-panel`) | `1px solid var(--color-line)` + tier shadow |
+| Panels, sidebars, cards, modals, popovers | `--radius-panel` | `10px` (`rounded-panel`) | `1px solid var(--color-line)` + tier shadow |
 | Buttons, inputs, segmented controls, filter chips, selects | `--radius-control` | `8px` (`rounded-control`) | `1px solid var(--color-line)` |
 | Resting price pins, clusters, status/count pills | `--radius-pin` | `999px` (`rounded-pin`) | `1px` border (`2px` white ring on clusters) |
 
 ### Map Marker Behaviour
 
-- **Clusters:** Pure circular `bg-accent` (`#003688`) badges with a crisp `2px` white border (`h-8` / `h-9` / `h-10` by count), only formed for **10+ listings** (pockets under 10 are always split into individual price pins). Shows the count in tabular numerals and a rose dot if any listing inside is saved.
+- **Clusters:** Pure circular `bg-accent` (`#003688`) badges with a crisp `2px` white border (`h-8` / `h-9` / `h-10` by count). Nearby listings stay in one badge until zoom pulls them apart, and a badge's count never grows as you zoom in. Shows the count in tabular numerals and a rose dot if any listing inside is saved.
 - **Resting price pins:** Stadium pills (`rounded-pin`) on optical white (`bg-surface`) with a commute-band color dot, tabular price, optional `↓` price-drop mark, and a `2px` inset `signal-new` border for new listings (no `New` text chip on the resting pin).
-- **Hover-grown pin:** Hovering or focusing a pin smoothly morphs its actual box geometry, corner radius, padding, and colors upward from its bottom pointer tip into a `rounded-panel` (`10px`) detail card (`w-64`) — and morphs smoothly back into the resting pill on leave (disabled under `prefers-reduced-motion`). Saved listings carry a `2px` border and pointer tip in their saved-group color (new unsaved listings use `signal-new`). Clicking anywhere on the grown card opens the full listing modal.
+- **Pointed pin:** Hover and list preview draw a ring on the resting pill and leave its size unchanged, so neighbouring pins stay clickable. The ring uses the saved-group color, or Underground Blue when the listing is unsaved. The listing open in the modal keeps a slightly heavier ring. Keyboard focus uses a separate accent outline. Press scales the pill down slightly, and that motion is skipped under `prefers-reduced-motion`. Click opens the listing modal.
 
 ---
 
@@ -84,7 +84,7 @@ Isochrone rings use a calibrated, non-additive 8-step ramp tuned to stay distinc
 |------|-------|-------|
 | Docked | `--shadow-surface` | Top commute bar, docked sidebars, inline cards |
 | Floating | `--shadow-floating` | Collapsed sidebar toggles, map zoom buttons, map legend, status pills, pins & clusters |
-| Overlay | `--shadow-popover` | Header popovers, autocomplete menus, grown hover pins, modals |
+| Overlay | `--shadow-popover` | Header popovers, autocomplete menus, modals |
 
 ---
 

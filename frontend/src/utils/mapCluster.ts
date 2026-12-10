@@ -2,6 +2,7 @@ import Supercluster from 'supercluster';
 import type { ClusterProperties, PointFeature } from 'supercluster';
 import { getListingPrice } from './listingFilter';
 import type { MatchedListing } from './listingFilter';
+import { mapPin } from './mapPin';
 import type { MapBounds } from './listingSort';
 
 export interface MapCluster {
@@ -38,9 +39,9 @@ export const MAP_PIN_LIMIT_OPTIONS: { value: MapPinLimit; label: string }[] = [
 ];
 
 export const DEFAULT_MAP_PIN_LIMIT: MapPinLimit = 200;
-export const MIN_CLUSTER_POINTS = 10;
+export const MIN_CLUSTER_POINTS = 2;
 export const SUPERCLUSTER_MAX_ZOOM = 15;
-const SUPERCLUSTER_RADIUS = 56;
+const SUPERCLUSTER_RADIUS = 64;
 
 interface LeafPointProps {
   listingId: string;
@@ -88,11 +89,12 @@ export function buildSuperclusterIndex(
     const price = getListingPrice(m.listing);
     const isShortStay =
       m.listing.category === 'short_stay' || m.listing.priceUnit === 'per_night';
+    const pin = mapPin(m.listing);
     features.push({
       type: 'Feature',
       geometry: {
         type: 'Point',
-        coordinates: [m.listing.lon, m.listing.lat],
+        coordinates: [pin.lon, pin.lat],
       },
       properties: {
         listingId: m.listing.id,
@@ -149,10 +151,53 @@ function pointInBounds(lon: number, lat: number, bounds: MapBounds | null): bool
 }
 
 /**
+ * Supercluster's badge sits on the average of its members, which can fall in
+ * the river. Members are already on dry pins, so the badge takes the nearest one.
+ */
+function clusterBadgePosition(
+  index: Supercluster<LeafPointProps, ClusterAggProps>,
+  clusterId: number,
+  lon: number,
+  lat: number
+): { lon: number; lat: number } {
+  let bestLon = lon;
+  let bestLat = lat;
+  let best = Number.POSITIVE_INFINITY;
+  const stack = [clusterId];
+  let seen = 0;
+  while (stack.length > 0 && seen < 8000) {
+    const id = stack.pop();
+    if (id == null) break;
+    let children: ReturnType<Supercluster<LeafPointProps, ClusterAggProps>['getChildren']>;
+    try {
+      children = index.getChildren(id);
+    } catch {
+      break;
+    }
+    for (const child of children) {
+      seen += 1;
+      const [x, y] = child.geometry.coordinates;
+      if ('cluster' in child.properties && child.properties.cluster) {
+        stack.push(child.properties.cluster_id);
+        continue;
+      }
+      const d = (x - lon) * (x - lon) + (y - lat) * (y - lat);
+      if (d < best) {
+        best = d;
+        bestLon = x;
+        bestLat = y;
+      }
+    }
+  }
+  return { lon: bestLon, lat: bestLat };
+}
+
+/**
  * Pure progressive Supercluster layout (Roundel & Rail):
- * - Respects the user's `pinLimit` cap within the unobstructed viewport (`50/100/200/500/All`).
- * - Clusters overlapping pins into circular Underground Blue badges that split on every zoom step.
- * - Renders every unclustered leaf (and any hovered/selected listing) as a stadium price pill.
+ * - Clusters the full matched set, so a badge's count only stays or falls as you zoom in.
+ * - Any nearby listings form one badge. Individual pins appear only once they fall
+ *   outside the cluster radius, which is what stops a halo of overlapping pills.
+ * - The pin cap limits unclustered pills only. It never rebuilds the cluster index.
  */
 export function computeMapMarkers(
   rankedListings: MatchedListing[],
@@ -171,7 +216,8 @@ export function computeMapMarkers(
 
   for (const m of rankedListings) {
     if (pinnedIds.has(m.listing.id)) pinnedAll.push(m);
-    if (pointInBounds(m.listing.lon, m.listing.lat, bounds)) {
+    const pin = mapPin(m.listing);
+    if (pointInBounds(pin.lon, pin.lat, bounds)) {
       inView.push(m);
     }
   }
@@ -181,24 +227,11 @@ export function computeMapMarkers(
     return { pills: [], clusters: [], totalInView: 0, shownCount: 0, cappedCount: 0 };
   }
 
-  const isCapped = pinLimit > 0 && totalInView > pinLimit;
-  const shownCount = isCapped ? pinLimit : totalInView;
-  const cappedCount = Math.max(0, totalInView - shownCount);
-
-  let activeBundle: SuperclusterBundle = supercluster;
-  if (isCapped) {
-    const topInView = inView.slice(0, pinLimit);
-    const topIds = new Set(topInView.map((m) => m.listing.id));
-    const extraPinned = pinnedAll.filter((m) => !topIds.has(m.listing.id));
-    const subBundle = buildSuperclusterIndex([...topInView, ...extraPinned]);
-    if (subBundle) activeBundle = subBundle;
-  }
-
   const queryBBox: [number, number, number, number] = bounds
     ? [bounds.west, bounds.south, bounds.east, bounds.north]
     : [-180, -85, 180, 85];
 
-  const rawFeatures = activeBundle.index.getClusters(queryBBox, Math.floor(zoom));
+  const rawFeatures = supercluster.index.getClusters(queryBBox, Math.floor(zoom));
 
   const clusters: MapCluster[] = [];
   const pills: MatchedListing[] = [];
@@ -211,35 +244,22 @@ export function computeMapMarkers(
       | LeafPointProps;
 
     if ('cluster' in props && props.cluster) {
-      // Never render a cluster smaller than MIN_CLUSTER_POINTS (10) — split it out as individual pins
-      if (props.point_count < MIN_CLUSTER_POINTS) {
-        const leaves = activeBundle.index.getLeaves(props.cluster_id, MIN_CLUSTER_POINTS);
-        for (const leafFeature of leaves) {
-          const leafProps = leafFeature.properties as LeafPointProps;
-          const leaf = activeBundle.byId.get(leafProps.listingId);
-          if (leaf && !seenPillIds.has(leaf.listing.id)) {
-            seenPillIds.add(leaf.listing.id);
-            pills.push(leaf);
-          }
-        }
-        continue;
-      }
-
       let expansionZoom = Math.min(SUPERCLUSTER_MAX_ZOOM, Math.floor(zoom) + 2);
       try {
         expansionZoom = Math.min(
           SUPERCLUSTER_MAX_ZOOM + 0.5,
-          activeBundle.index.getClusterExpansionZoom(props.cluster_id)
+          supercluster.index.getClusterExpansionZoom(props.cluster_id)
         );
       } catch {
         // Fallback zoom if cluster_id unavailable
       }
 
+      const clusterPin = clusterBadgePosition(supercluster.index, props.cluster_id, lon, lat);
       clusters.push({
         id: `sc-${props.cluster_id}`,
         clusterId: props.cluster_id,
-        lat,
-        lon,
+        lat: clusterPin.lat,
+        lon: clusterPin.lon,
         count: props.point_count,
         minPrice: props.minPrice ?? 0,
         maxPrice: props.maxPrice ?? 0,
@@ -250,7 +270,7 @@ export function computeMapMarkers(
         expansionZoom,
       });
     } else {
-      const leaf = activeBundle.byId.get((props as LeafPointProps).listingId);
+      const leaf = supercluster.byId.get((props as LeafPointProps).listingId);
       if (leaf && !seenPillIds.has(leaf.listing.id)) {
         seenPillIds.add(leaf.listing.id);
         pills.push(leaf);
@@ -258,24 +278,25 @@ export function computeMapMarkers(
     }
   }
 
-  for (const m of pinnedAll) {
-    if (!seenPillIds.has(m.listing.id)) {
-      seenPillIds.add(m.listing.id);
-      pills.push(m);
-    }
-  }
-
   pills.sort(
     (a, b) =>
-      (activeBundle.rankById.get(a.listing.id) ?? Number.MAX_SAFE_INTEGER) -
-      (activeBundle.rankById.get(b.listing.id) ?? Number.MAX_SAFE_INTEGER)
+      (supercluster.rankById.get(a.listing.id) ?? Number.MAX_SAFE_INTEGER) -
+      (supercluster.rankById.get(b.listing.id) ?? Number.MAX_SAFE_INTEGER)
   );
 
+  const shownPills = pinLimit > 0 ? pills.slice(0, pinLimit) : pills.slice();
+  const shownIds = new Set(shownPills.map((m) => m.listing.id));
+  for (const m of pinnedAll) {
+    if (shownIds.has(m.listing.id) || !seenPillIds.has(m.listing.id)) continue;
+    shownPills.push(m);
+    shownIds.add(m.listing.id);
+  }
+
   return {
-    pills,
+    pills: shownPills,
     clusters,
     totalInView,
-    shownCount,
-    cappedCount,
+    shownCount: shownPills.length,
+    cappedCount: Math.max(0, pills.length - shownPills.length),
   };
 }

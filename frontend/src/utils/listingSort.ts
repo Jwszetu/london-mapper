@@ -1,6 +1,7 @@
 import type { Listing, ListingCategory } from '../services/apiClient';
 import { getListingPrice, parseListingAttributes } from './listingFilter';
 import type { MatchedListing } from './listingFilter';
+import { mapPin } from './mapPin';
 
 export interface MapBounds {
   west: number;
@@ -78,13 +79,10 @@ export function filterListingsInBounds(
 ): MatchedListing[] {
   if (!bounds) return matched;
   const { west, south, east, north } = bounds;
-  return matched.filter(
-    (m) =>
-      m.listing.lon >= west &&
-      m.listing.lon <= east &&
-      m.listing.lat >= south &&
-      m.listing.lat <= north
-  );
+  return matched.filter((m) => {
+    const pin = mapPin(m.listing);
+    return pin.lon >= west && pin.lon <= east && pin.lat >= south && pin.lat <= north;
+  });
 }
 
 function ascPriceKey(m: MatchedListing): number {

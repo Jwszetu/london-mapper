@@ -166,6 +166,9 @@ export interface Listing {
   postcode: string;
   lat: number;
   lon: number;
+  /** Map pin. Commute matching keeps lat/lon. */
+  pinLat?: number;
+  pinLon?: number;
   url: string;
   imageUrl?: string;
   availableFrom?: string;
