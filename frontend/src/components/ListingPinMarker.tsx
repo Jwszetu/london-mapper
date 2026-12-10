@@ -3,7 +3,6 @@ import { Marker } from 'react-map-gl/maplibre';
 import { BAND_PALETTE } from '../utils/isochroneBands';
 import type { MatchedListing } from '../utils/listingFilter';
 import { getListingPrice } from '../utils/listingFilter';
-import { mapPin } from '../utils/mapPin';
 
 export interface ListingPinMarkerProps {
   matched: MatchedListing;
@@ -82,12 +81,10 @@ export const ListingPinMarker = memo(function ListingPinMarker({
         : 'border-t-surface'
   }`;
 
-  const pin = mapPin(m.listing);
-
   return (
     <Marker
-      longitude={pin.lon}
-      latitude={pin.lat}
+      longitude={m.pinLon}
+      latitude={m.pinLat}
       anchor="bottom"
       style={{ zIndex: marked ? 30 : filledWithGroup ? 22 : 10 }}
     >

@@ -2,7 +2,6 @@ import Supercluster from 'supercluster';
 import type { ClusterProperties, PointFeature } from 'supercluster';
 import { getListingPrice } from './listingFilter';
 import type { MatchedListing } from './listingFilter';
-import { mapPin } from './mapPin';
 import type { MapBounds } from './listingSort';
 
 export interface MapCluster {
@@ -90,12 +89,11 @@ export function buildSuperclusterIndex(
     const price = getListingPrice(m.listing);
     const isShortStay =
       m.listing.category === 'short_stay' || m.listing.priceUnit === 'per_night';
-    const pin = mapPin(m.listing);
     features.push({
       type: 'Feature',
       geometry: {
         type: 'Point',
-        coordinates: [pin.lon, pin.lat],
+        coordinates: [m.pinLon, m.pinLat],
       },
       properties: {
         listingId: m.listing.id,
@@ -217,8 +215,7 @@ export function computeMapMarkers(
 
   for (const m of rankedListings) {
     if (pinnedIds.has(m.listing.id)) pinnedAll.push(m);
-    const pin = mapPin(m.listing);
-    if (pointInBounds(pin.lon, pin.lat, bounds)) {
+    if (pointInBounds(m.pinLon, m.pinLat, bounds)) {
       inView.push(m);
     }
   }

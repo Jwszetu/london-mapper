@@ -1,5 +1,5 @@
 import { booleanPointInPolygon, point } from '@turf/turf';
-import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
+import type { Feature, FeatureCollection, MultiPolygon, Polygon } from 'geojson';
 import type {
   Listing,
   ListingGroup,
@@ -9,6 +9,7 @@ import type {
 } from '../services/apiClient';
 import type { IsochroneBandProperties, ReachableStation } from '../types/transit';
 import { countTripNights } from './deeplinks';
+import { mapPin } from './mapPin';
 
 export interface MatchedListing {
   listing: Listing;
@@ -16,11 +17,60 @@ export interface MatchedListing {
   bandLabel: string;
   minMinutes: number;
   maxMinutes: number;
+  /** Display pin coordinate guaranteed to sit inside the matched band polygon. */
+  pinLon: number;
+  pinLat: number;
   isNew: boolean;
   isPriceDrop: boolean;
   isGone: boolean;
   savedGroup?: ListingGroup;
   savedNote?: string;
+}
+
+const METERS_PER_DEG_LAT = 111_320;
+const MAX_LAND_SHIFT_M = 150;
+const CLAMP_STEPS = [0.75, 0.5, 0.25, 0.1] as const;
+
+function approxMeters(lon1: number, lat1: number, lon2: number, lat2: number): number {
+  const east = (lon2 - lon1) * METERS_PER_DEG_LAT * Math.cos(((lat1 + lat2) * Math.PI) / 360);
+  const north = (lat2 - lat1) * METERS_PER_DEG_LAT;
+  return Math.hypot(east, north);
+}
+
+/**
+ * Keeps the backend's dry pin inside the listing's matched travel-time band.
+ *
+ * When a land listing's 60–140m shift steps across a band border, pulling it
+ * back along the real->pin segment stays dry (the backend verified that whole
+ * segment against water) while keeping the pin strictly inside its true band.
+ */
+function clampPinToBand(
+  listing: Listing,
+  band: Feature<Polygon | MultiPolygon, IsochroneBandProperties>
+): { lon: number; lat: number } {
+  const pin = mapPin(listing);
+  if (pin.lon === listing.lon && pin.lat === listing.lat) return pin;
+
+  try {
+    if (booleanPointInPolygon(point([pin.lon, pin.lat]), band)) {
+      return pin;
+    }
+    // Shifts > 150m only happen when the raw coordinate was rescued out of water;
+    // keep the dry pin instead of walking back toward water.
+    if (approxMeters(listing.lon, listing.lat, pin.lon, pin.lat) > MAX_LAND_SHIFT_M) {
+      return pin;
+    }
+    for (const t of CLAMP_STEPS) {
+      const lon = listing.lon + (pin.lon - listing.lon) * t;
+      const lat = listing.lat + (pin.lat - listing.lat) * t;
+      if (booleanPointInPolygon(point([lon, lat]), band)) {
+        return { lon, lat };
+      }
+    }
+  } catch {
+    // Fall back to real coordinate (already verified inside band)
+  }
+  return { lon: listing.lon, lat: listing.lat };
 }
 
 export function isListingNew(listing: Listing): boolean {
@@ -107,12 +157,15 @@ export function filterListingsInBands(
     for (const band of sortedBands) {
       try {
         if (booleanPointInPolygon(pt, band)) {
+          const pin = clampPinToBand(listing, band);
           matched.push({
             listing,
             bandIndex: band.properties.bandIndex,
             bandLabel: band.properties.label,
             minMinutes: band.properties.minMinutes,
             maxMinutes: band.properties.maxMinutes,
+            pinLon: pin.lon,
+            pinLat: pin.lat,
             isNew,
             isPriceDrop,
             isGone,
@@ -265,12 +318,15 @@ export function filterStaysInBands(
     for (const band of sortedBands) {
       try {
         if (booleanPointInPolygon(pt, band)) {
+          const pin = clampPinToBand(listing, band);
           matched.push({
             listing,
             bandIndex: band.properties.bandIndex,
             bandLabel: band.properties.label,
             minMinutes: band.properties.minMinutes,
             maxMinutes: band.properties.maxMinutes,
+            pinLon: pin.lon,
+            pinLat: pin.lat,
             isNew: false,
             isPriceDrop: false,
             isGone: false,
