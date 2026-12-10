@@ -185,6 +185,16 @@ function effectiveRentalPrice(listing: Listing): number {
   return base + (listing.billsIncluded ? 0 : 150);
 }
 
+function substantiveDescriptionLen(l: Listing): number {
+  const desc = (l.description ?? '').trim();
+  if (!desc) return 0;
+  const rt = (l.roomType ?? '').trim();
+  const area = (l.area ?? '').trim();
+  if (rt && desc === rt) return 0;
+  if (rt && area && desc === `${rt} in ${area}.`) return 0;
+  return desc.length;
+}
+
 const MON_FRI_RE = /\b(mon\s*[-–to]+\s*fri|monday\s+to\s+friday|weekday\s+only|weekdays\s+only)\b/i;
 
 /**
@@ -268,7 +278,7 @@ export function computeBestMatchScores(
         const r = clamp(l.rating!, 1.0, 5.0);
         const v = l.reviewCount!;
         rBayes = (v / (v + priorM)) * r + (priorM / (v + priorM)) * C;
-      } else if (isHotel) {
+      } else if (isHotel && (l.starRating ?? 0) > 0) {
         const starEquiv =
           (l.rating ?? 0) > 0 ? clamp(l.rating!, 1.0, 5.0) : hotelStarEquivalent(l.starRating);
         const pseudoV = 12;
@@ -312,9 +322,9 @@ export function computeBestMatchScores(
       // 3. Fit & Completeness (0..20 pts)
       let fitPts = 0;
       if (l.imageUrl && l.imageUrl.trim() !== '') fitPts += 7;
-      const descLen = (l.description ?? '').trim().length;
-      if (descLen >= 120) fitPts += 5;
-      else if (descLen >= 40) fitPts += 2.5;
+      const descLen = substantiveDescriptionLen(l);
+      if (descLen >= 140) fitPts += 5;
+      else if (descLen >= 80) fitPts += 2.5;
 
       if (accommodates > 0) {
         const diff = accommodates - guests;

@@ -60,7 +60,8 @@ export const MAP_PIN_LIMIT_OPTIONS: { value: MapPinLimit; label: string }[] = [
 
 export const DEFAULT_MAP_PIN_LIMIT: MapPinLimit = 200;
 export const CLUSTER_TRIGGER_COUNT = 200;
-export const CLUSTER_BREAKUP_ZOOM = 13.8;
+// Safety fallback only if a single dense street block still has >200 pins at extreme zoom
+export const CLUSTER_MAX_ZOOM = 15.2;
 
 /**
  * Builds a fast lookup index from london-postcodes.geojson (called once when loaded).
@@ -93,17 +94,6 @@ export function buildPostcodeIndex(geojson: PostcodeGeoJSON): PostcodeIndex {
   }
 
   return { entries, byCode };
-}
-
-function expandBounds(bounds: MapBounds, marginRatio = 0.12): MapBounds {
-  const dLon = Math.max(0.005, (bounds.east - bounds.west) * marginRatio);
-  const dLat = Math.max(0.005, (bounds.north - bounds.south) * marginRatio);
-  return {
-    west: bounds.west - dLon,
-    east: bounds.east + dLon,
-    south: bounds.south - dLat,
-    north: bounds.north + dLat,
-  };
 }
 
 function matchPostcodeFromString(raw: string, byCode: Map<string, PostcodeEntry>): PostcodeEntry | null {
@@ -163,17 +153,17 @@ function resolvePostcodeForListing(
 }
 
 /**
- * Postcode-centered clusterer + user-selectable pin cap for MapLibre DOM markers.
+ * Viewport-driven postcode clusterer + user-selectable pin cap for MapLibre DOM markers.
  *
  * - Expects `rankedListings` to already be sorted by Best Match (or active sort).
+ * - Counts listings strictly inside the visible map viewport `bounds`.
  * - Limits map display to `pinLimit` highest-ranked listings in the current viewport
  *   (default 200; `0` = All), while ALWAYS injecting `pinnedIds` (hovered in the left list
  *   or selected) so hovering an item outside the cap immediately reveals its pin on the map.
- * - Never clusters when `<= 200` pins are shown in view (so default Top 200 shows crisp
- *   individual price pills right away).
- * - When the user raises the cap above 200 (`500` or `All`) and `> 200` pins fall in the
- *   viewport (below street zoom 13.8), groups into postcode district circles centered on
- *   each district's `(lon, lat)` from `london-postcodes.geojson`.
+ * - Declusters naturally at whatever zoom level brings visible pins down to `<= 200`
+ *   (no fixed zoom threshold required; extreme street zoom >= 15.2 acts only as a safety valve).
+ * - When `> 200` pins are visible in the current viewport (`500` or `All` cap), groups them
+ *   into postcode district circles centered on each district from `london-postcodes.geojson`.
  */
 export function clusterListingsForMap(
   rankedListings: MatchedListing[],
@@ -187,18 +177,17 @@ export function clusterListingsForMap(
     return { singles: [], clusters: [], totalInView: 0, shownCount: 0, cappedCount: 0 };
   }
 
-  const padded = bounds ? expandBounds(bounds, 0.12) : null;
   const inView: MatchedListing[] = [];
   const pinnedOutsideTop: MatchedListing[] = [];
 
   for (const m of rankedListings) {
     const isPinned = pinnedIds.has(m.listing.id);
     const inside =
-      !padded ||
-      (m.listing.lon >= padded.west &&
-        m.listing.lon <= padded.east &&
-        m.listing.lat >= padded.south &&
-        m.listing.lat <= padded.north);
+      !bounds ||
+      (m.listing.lon >= bounds.west &&
+        m.listing.lon <= bounds.east &&
+        m.listing.lat >= bounds.south &&
+        m.listing.lat <= bounds.north);
 
     if (inside) {
       inView.push(m);
@@ -227,10 +216,11 @@ export function clusterListingsForMap(
   const cappedCount = Math.max(0, totalInView - topInView.length);
   const shownCount = topInView.length;
 
-  // Only cluster when > 200 pins are being shown in view (and below street zoom)
+  // Viewport-driven declustering: whenever <= 200 pins are visible in the current viewport,
+  // render individual pins directly regardless of zoom level.
   if (
     topInView.length <= CLUSTER_TRIGGER_COUNT ||
-    zoom >= CLUSTER_BREAKUP_ZOOM ||
+    zoom >= CLUSTER_MAX_ZOOM ||
     !postcodeIndex
   ) {
     return {

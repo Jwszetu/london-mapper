@@ -13,7 +13,7 @@ import { getListingPrice } from '../utils/listingFilter';
 import type { MapBounds } from '../utils/listingSort';
 import {
   buildPostcodeIndex,
-  CLUSTER_BREAKUP_ZOOM,
+  CLUSTER_MAX_ZOOM,
   CLUSTER_TRIGGER_COUNT,
   clusterListingsForMap,
   DEFAULT_MAP_PIN_LIMIT,
@@ -537,8 +537,9 @@ export function LondonMap({
     onInspectStation,
   ]);
 
-  // Bucket zoom smoothly so postcode clusters (when >200 pins in view) break up cleanly at street zoom
-  const isClusteredZoom = zoom < CLUSTER_BREAKUP_ZOOM;
+  // Declustering is driven purely by visible pins in the current viewport (<= 200),
+  // with extreme street zoom (>= 15.2) as a safety valve for ultra-dense blocks.
+  const atStreetSafetyZoom = zoom >= CLUSTER_MAX_ZOOM;
 
   const clusteredPins = useMemo(() => {
     if (!showListings || matchedListings.length === 0) {
@@ -557,7 +558,7 @@ export function LondonMap({
     return clusterListingsForMap(
       matchedListings,
       viewportBounds,
-      isClusteredZoom ? CLUSTER_BREAKUP_ZOOM - 1 : CLUSTER_BREAKUP_ZOOM,
+      atStreetSafetyZoom ? CLUSTER_MAX_ZOOM : 0,
       pinned,
       postcodeIndex,
       mapPinLimit
@@ -566,7 +567,7 @@ export function LondonMap({
     showListings,
     matchedListings,
     viewportBounds,
-    isClusteredZoom,
+    atStreetSafetyZoom,
     selectedListingId,
     externalHoveredListingId,
     pinHoveredListingId,
@@ -578,11 +579,24 @@ export function LondonMap({
     const map = mapRef.current;
     if (!map) return;
     setHoveredClusterId(null);
-    map.flyTo({
-      center: [cluster.lon, cluster.lat],
-      zoom: Math.max(CLUSTER_BREAKUP_ZOOM + 0.4, Math.min(14.8, zoom + 1.8)),
-      duration: 420,
-    });
+    const [west, south, east, north] = cluster.bounds;
+    const spanLon = east - west;
+    const spanLat = north - south;
+    if (spanLon > 0.002 || spanLat > 0.0015) {
+      map.fitBounds(
+        [
+          [west, south],
+          [east, north],
+        ],
+        { padding: 80, maxZoom: 14.8, duration: 420 }
+      );
+    } else {
+      map.flyTo({
+        center: [cluster.lon, cluster.lat],
+        zoom: Math.min(15.2, zoom + 1.6),
+        duration: 420,
+      });
+    }
   };
 
   return (

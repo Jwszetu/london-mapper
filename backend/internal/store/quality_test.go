@@ -85,6 +85,54 @@ func TestComputeStaticQualityScoreShortStay(t *testing.T) {
 	if sHotel5 <= sDorm {
 		t.Fatalf("expected 5★ static hotel [%.2f] > dorm bed [%.2f]", sHotel5, sDorm)
 	}
+
+	// Regression: synthetic summary-CSV fallback descriptions with longer borough names
+	// ("Kensington and Chelsea") must NOT beat shorter borough names ("Hackney").
+	kensingtonSummary := Listing{
+		ID:          "ia-kensington-summary",
+		Source:      "inside_airbnb",
+		Category:    "short_stay",
+		StayType:    "entire_place",
+		RoomType:    "Entire home/apt",
+		Area:        "Kensington and Chelsea",
+		Description: "Entire home/apt in Kensington and Chelsea.",
+		PriceAmount: 150,
+		ReviewCount: 40,
+	}
+	hackneySummary := Listing{
+		ID:          "ia-hackney-summary",
+		Source:      "inside_airbnb",
+		Category:    "short_stay",
+		StayType:    "entire_place",
+		RoomType:    "Entire home/apt",
+		Area:        "Hackney",
+		Description: "Entire home/apt in Hackney.",
+		PriceAmount: 150,
+		ReviewCount: 40,
+	}
+	airbnbHotelRoomSummary := Listing{
+		ID:          "ia-hotel-room-summary",
+		Source:      "inside_airbnb",
+		Category:    "short_stay",
+		StayType:    "hotel",
+		RoomType:    "Hotel room",
+		Area:        "Westminster",
+		Description: "Hotel room in Westminster.",
+		PriceAmount: 150,
+		ReviewCount: 40,
+		StarRating:  0, // no star rating -> should NOT get fake hotel star prior
+	}
+
+	sKens := computeStaticQualityScoreAt(kensingtonSummary, now)
+	sHack := computeStaticQualityScoreAt(hackneySummary, now)
+	sAirbnbHotel := computeStaticQualityScoreAt(airbnbHotelRoomSummary, now)
+
+	if sKens != sHack {
+		t.Fatalf("expected identical score for Kensington summary [%.2f] and Hackney summary [%.2f]", sKens, sHack)
+	}
+	if sAirbnbHotel != sHack {
+		t.Fatalf("expected unrated Airbnb Hotel room [%.2f] to match unrated Entire place [%.2f]", sAirbnbHotel, sHack)
+	}
 }
 
 func TestComputeStaticQualityScoreRental(t *testing.T) {

@@ -884,11 +884,32 @@ ON CONFLICT(id) DO UPDATE SET
 }
 
 func (s *Store) backfillQualityScores() error {
+	var storedVersion string
+	_ = s.db.QueryRow(`SELECT value FROM app_settings WHERE key = 'quality_score_version'`).Scan(&storedVersion)
+	recomputeAll := storedVersion != currentQualityScoreVersion
+
+	whereClause := `WHERE quality_score <= 0`
+	if recomputeAll {
+		whereClause = ``
+	}
+
 	var pending int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM listings WHERE quality_score <= 0`).Scan(&pending); err != nil || pending == 0 {
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM listings ` + whereClause).Scan(&pending); err != nil {
 		return err
 	}
-	rows, err := s.db.Query(`SELECT ` + listingSelectCols + ` FROM listings WHERE quality_score <= 0`)
+	if pending == 0 {
+		if recomputeAll {
+			now := time.Now().UTC().Format(time.RFC3339)
+			_, _ = s.db.Exec(
+				`INSERT INTO app_settings (key, value, updated_at) VALUES ('quality_score_version', ?, ?)
+				 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+				currentQualityScoreVersion, now,
+			)
+		}
+		return nil
+	}
+
+	rows, err := s.db.Query(`SELECT ` + listingSelectCols + ` FROM listings ` + whereClause)
 	if err != nil {
 		return err
 	}
@@ -904,9 +925,6 @@ func (s *Store) backfillQualityScores() error {
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
-	}
-	if len(items) == 0 {
-		return nil
 	}
 
 	tx, err := s.db.Begin()
@@ -925,6 +943,16 @@ func (s *Store) backfillQualityScores() error {
 	for _, it := range items {
 		qScore := computeStaticQualityScoreAt(it, nowTime)
 		if _, err := stmt.Exec(qScore, it.ID); err != nil {
+			return err
+		}
+	}
+	if recomputeAll {
+		now := nowTime.Format(time.RFC3339)
+		if _, err := tx.Exec(
+			`INSERT INTO app_settings (key, value, updated_at) VALUES ('quality_score_version', ?, ?)
+			 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+			currentQualityScoreVersion, now,
+		); err != nil {
 			return err
 		}
 	}

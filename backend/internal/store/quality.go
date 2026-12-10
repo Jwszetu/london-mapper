@@ -8,8 +8,9 @@ import (
 )
 
 const (
-	bayesianPriorC = 4.5
-	bayesianPriorM = 10.0
+	bayesianPriorC             = 4.5
+	bayesianPriorM             = 10.0
+	currentQualityScoreVersion = "2"
 )
 
 // ComputeStaticQualityScore computes a deterministic 1..100 quality score used
@@ -47,7 +48,7 @@ func scoreShortStayStatic(it Listing) float64 {
 		r := clampFloat(it.Rating, 1.0, 5.0)
 		v := float64(it.ReviewCount)
 		rBayes = (v/(v+bayesianPriorM))*r + (bayesianPriorM/(v+bayesianPriorM))*bayesianPriorC
-	} else if isHotel {
+	} else if isHotel && it.StarRating > 0 {
 		starEquiv := hotelStarToRating(it.StarRating)
 		if it.Rating > 0 {
 			starEquiv = clampFloat(it.Rating, 1.0, 5.0)
@@ -61,7 +62,7 @@ func scoreShortStayStatic(it Listing) float64 {
 		r := clampFloat(it.Rating, 1.0, 5.0)
 		rBayes = (2.0/(2.0+bayesianPriorM))*r + (bayesianPriorM/(2.0+bayesianPriorM))*bayesianPriorC
 	} else {
-		// Unrated listing sits slightly below prior
+		// Unrated listing (no rating and no star rating) sits slightly below prior
 		rBayes = 4.15
 	}
 
@@ -84,10 +85,10 @@ func scoreShortStayStatic(it Listing) float64 {
 	if strings.TrimSpace(it.ImageURL) != "" {
 		compPts += 10.0
 	}
-	descLen := len(strings.TrimSpace(it.Description))
-	if descLen >= 120 {
+	descLen := substantiveDescriptionLen(it)
+	if descLen >= 140 {
 		compPts += 8.0
-	} else if descLen >= 40 {
+	} else if descLen >= 80 {
 		compPts += 4.0
 	}
 
@@ -214,6 +215,25 @@ func hotelStarToRating(stars int) float64 {
 	default:
 		return 4.20
 	}
+}
+
+// substantiveDescriptionLen ignores auto-generated fallback descriptions like
+// "Entire home/apt in Kensington and Chelsea." so longer borough names never
+// earn accidental completeness points over shorter ones like "Hackney".
+func substantiveDescriptionLen(it Listing) int {
+	desc := strings.TrimSpace(it.Description)
+	if desc == "" {
+		return 0
+	}
+	rt := strings.TrimSpace(it.RoomType)
+	area := strings.TrimSpace(it.Area)
+	if rt != "" && desc == rt {
+		return 0
+	}
+	if rt != "" && area != "" && desc == rt+" in "+area+"." {
+		return 0
+	}
+	return len(desc)
 }
 
 func clampFloat(v, minVal, maxVal float64) float64 {
