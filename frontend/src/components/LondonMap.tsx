@@ -16,7 +16,7 @@ import {
   DEFAULT_MAP_PIN_LIMIT,
   SUPERCLUSTER_MAX_ZOOM,
 } from '../utils/mapCluster';
-import type { MapCluster, MapPinLimit } from '../utils/mapCluster';
+import type { MapCluster, MapPinLimit, PanLead } from '../utils/mapCluster';
 import type { PostcodeFreshness } from '../services/apiClient';
 import { ListingPinMarker } from './ListingPinMarker';
 import type {
@@ -126,6 +126,9 @@ function hexToRgb(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
+const PAN_REFRESH_MS = 60;
+const NEUTRAL_PAN_LEAD: PanLead = { x: 0, y: 0 };
+
 export function LondonMap({
   stations,
   segments,
@@ -151,10 +154,15 @@ export function LondonMap({
   onBoundsChange,
 }: LondonMapProps) {
   const mapRef = useRef<MapRef>(null);
-  // layoutZoom only updates when the camera settles so pan/zoom does not
-  // thrash React state or remount DOM price pills.
+  const panTimerRef = useRef<number | null>(null);
+  const lastPanFlushRef = useRef(0);
+  const lastPanCenterRef = useRef<{ lng: number; lat: number } | null>(null);
+  const panStartZoomRef = useRef(11.6);
+  // layoutZoom only updates when the camera settles so zoom gestures do not
+  // thrash React state or reshuffle clusters mid-zoom.
   const [layoutZoom, setLayoutZoom] = useState(11.6);
   const [viewportBounds, setViewportBounds] = useState<MapBounds | null>(null);
+  const [panLead, setPanLead] = useState<PanLead>(NEUTRAL_PAN_LEAD);
   const [pinHoveredListingId, setPinHoveredListingId] = useState<string | null>(null);
   const [hoveredClusterId, setHoveredClusterId] = useState<string | null>(null);
   const [hoveredFreshness, setHoveredFreshness] = useState<{
@@ -172,39 +180,136 @@ export function LondonMap({
     () => cachedPostcodeGeoJSON
   );
 
-  const syncViewport = () => {
+  const readVisibleBounds = (): MapBounds | null => {
     const map = mapRef.current;
-    if (!map) return;
-    const z = map.getZoom();
-    setLayoutZoom(Math.round(z * 4) / 4);
+    if (!map) return null;
 
-    const canvas = map.getCanvas?.();
-    const rect = canvas?.getBoundingClientRect();
-    if (rect && rect.width > 0 && rect.height > 0) {
-      const leftPx = Math.min(Math.max(0, leftOffsetPx), rect.width - 2);
-      const rightPx = Math.max(leftPx + 1, rect.width - Math.max(0, rightOffsetPx));
-      const sw = map.unproject([leftPx, rect.height]);
+    const container = map.getContainer?.();
+    if (container && container.clientWidth > 1 && container.clientHeight > 1) {
+      const mapRect = container.getBoundingClientRect();
+      const scaleX = mapRect.width > 0 ? container.clientWidth / mapRect.width : 1;
+      // Sidebars overlay the full-bleed map. Measure the ones actually open so
+      // "in map view" matches the strip you can see, not the canvas underneath.
+      let leftCover = 0;
+      let rightCover = 0;
+      if (mapRect.width > 0 && mapRect.height > 0) {
+        for (const el of document.querySelectorAll('aside')) {
+          const panel = el.getBoundingClientRect();
+          const overlapH =
+            Math.min(mapRect.bottom, panel.bottom) - Math.max(mapRect.top, panel.top);
+          if (overlapH < mapRect.height * 0.5) continue;
+          if (panel.left <= mapRect.left + 2) {
+            leftCover = Math.max(leftCover, panel.right - mapRect.left);
+          }
+          if (panel.right >= mapRect.right - 2) {
+            rightCover = Math.max(rightCover, mapRect.right - panel.left);
+          }
+        }
+      }
+      if (leftCover === 0 && leftOffsetPx > 0) leftCover = leftOffsetPx / scaleX;
+      if (rightCover === 0 && rightOffsetPx > 0) rightCover = rightOffsetPx / scaleX;
+
+      const leftPx = Math.min(Math.max(0, leftCover * scaleX), container.clientWidth - 2);
+      const rightPx = Math.max(
+        leftPx + 1,
+        container.clientWidth - Math.max(0, rightCover * scaleX)
+      );
+      const sw = map.unproject([leftPx, container.clientHeight]);
       const ne = map.unproject([rightPx, 0]);
-      const next: MapBounds = {
+      return {
         west: Math.min(sw.lng, ne.lng),
         south: Math.min(sw.lat, ne.lat),
         east: Math.max(sw.lng, ne.lng),
         north: Math.max(sw.lat, ne.lat),
       };
-      setViewportBounds(next);
-      onBoundsChange?.(next);
-      return;
     }
     const b = map.getBounds();
-    if (!b) return;
-    const next: MapBounds = {
+    if (!b) return null;
+    return {
       west: b.getWest(),
       south: b.getSouth(),
       east: b.getEast(),
       north: b.getNorth(),
     };
+  };
+
+  const cancelPanRefresh = () => {
+    if (panTimerRef.current !== null) {
+      window.clearTimeout(panTimerRef.current);
+      panTimerRef.current = null;
+    }
+  };
+
+  const syncViewport = () => {
+    cancelPanRefresh();
+    const map = mapRef.current;
+    if (!map) return;
+    const z = map.getZoom();
+    setLayoutZoom(Math.round(z * 4) / 4);
+    setPanLead(NEUTRAL_PAN_LEAD);
+
+    const next = readVisibleBounds();
+    if (!next) return;
     setViewportBounds(next);
     onBoundsChange?.(next);
+  };
+
+  const flushPanBounds = () => {
+    panTimerRef.current = null;
+    const map = mapRef.current;
+    if (!map) return;
+    const z = map.getZoom();
+    // Skip mid-gesture refresh while zooming so clusters never reshuffle mid-zoom.
+    if (
+      Math.abs(z - panStartZoomRef.current) >= 0.05 ||
+      Math.floor(z) !== Math.floor(layoutZoom)
+    ) {
+      return;
+    }
+    const next = readVisibleBounds();
+    if (!next) return;
+
+    const center = map.getCenter();
+    const prev = lastPanCenterRef.current;
+    lastPanCenterRef.current = { lng: center.lng, lat: center.lat };
+    if (prev) {
+      const dlng = center.lng - prev.lng;
+      const dlat = center.lat - prev.lat;
+      const mag = Math.hypot(dlng, dlat);
+      if (mag > 1e-6) {
+        setPanLead({ x: dlng / mag, y: dlat / mag });
+      }
+    }
+    lastPanFlushRef.current = performance.now();
+    setViewportBounds(next);
+  };
+
+  const handleMoveStart = () => {
+    clearTransientMapHover();
+    const map = mapRef.current;
+    if (!map) return;
+    const center = map.getCenter();
+    lastPanCenterRef.current = { lng: center.lng, lat: center.lat };
+    panStartZoomRef.current = map.getZoom();
+  };
+
+  const handleMove = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    const z = map.getZoom();
+    if (
+      Math.abs(z - panStartZoomRef.current) >= 0.05 ||
+      Math.floor(z) !== Math.floor(layoutZoom)
+    ) {
+      return;
+    }
+    const elapsed = performance.now() - lastPanFlushRef.current;
+    if (elapsed >= PAN_REFRESH_MS) {
+      cancelPanRefresh();
+      flushPanBounds();
+    } else if (panTimerRef.current === null) {
+      panTimerRef.current = window.setTimeout(flushPanBounds, PAN_REFRESH_MS - elapsed);
+    }
   };
 
   const handleMapLoad = () => {
@@ -234,6 +339,7 @@ export function LondonMap({
 
   useEffect(() => {
     hideScalingBasemapPlaceLabels(mapRef.current);
+    return () => cancelPanRefresh();
   }, []);
 
   // Recompute unobstructed viewport bounds whenever left or right sidebars open/close
@@ -286,7 +392,8 @@ export function LondonMap({
       layoutZoom,
       pinned,
       superclusterIndex,
-      mapPinLimit
+      mapPinLimit,
+      panLead
     );
   }, [
     showListings,
@@ -298,6 +405,7 @@ export function LondonMap({
     pinHoveredListingId,
     superclusterIndex,
     mapPinLimit,
+    panLead,
   ]);
 
   const freshnessByPostcode = useMemo(() => {
@@ -688,7 +796,9 @@ export function LondonMap({
         canvasContextAttributes={{ antialias: true }}
         cursor={hoverInfo ? 'pointer' : 'grab'}
         onLoad={handleMapLoad}
-        onMoveStart={clearTransientMapHover}
+        onResize={syncViewport}
+        onMoveStart={handleMoveStart}
+        onMove={handleMove}
         onMoveEnd={syncViewport}
       >
         <DeckOverlay layers={layers} interleaved={false} />

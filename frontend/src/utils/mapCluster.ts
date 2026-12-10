@@ -191,12 +191,46 @@ function clusterBadgePosition(
   return { lon: bestLon, lat: bestLat };
 }
 
+const OVERSCAN_BASE = 0.35;
+const OVERSCAN_LEAD = 0.35;
+
+export interface PanLead {
+  /** Normalized horizontal pan direction in [-1, 1] (+1 = panning east). */
+  x: number;
+  /** Normalized vertical pan direction in [-1, 1] (+1 = panning north). */
+  y: number;
+}
+
+function overscanQueryBBox(
+  bounds: MapBounds | null,
+  panLead?: PanLead
+): [number, number, number, number] {
+  if (!bounds) return [-180, -85, 180, 85];
+  const width = Math.max(0.0001, bounds.east - bounds.west);
+  const height = Math.max(0.0001, bounds.north - bounds.south);
+  const lx = Math.max(-1, Math.min(1, panLead?.x ?? 0));
+  const ly = Math.max(-1, Math.min(1, panLead?.y ?? 0));
+
+  const padWest = width * (OVERSCAN_BASE + (lx < 0 ? -lx * OVERSCAN_LEAD : 0));
+  const padEast = width * (OVERSCAN_BASE + (lx > 0 ? lx * OVERSCAN_LEAD : 0));
+  const padSouth = height * (OVERSCAN_BASE + (ly < 0 ? -ly * OVERSCAN_LEAD : 0));
+  const padNorth = height * (OVERSCAN_BASE + (ly > 0 ? ly * OVERSCAN_LEAD : 0));
+
+  return [
+    Math.max(-180, bounds.west - padWest),
+    Math.max(-85, bounds.south - padSouth),
+    Math.min(180, bounds.east + padEast),
+    Math.min(85, bounds.north + padNorth),
+  ];
+}
+
 /**
  * Pure progressive Supercluster layout (Roundel & Rail):
  * - Clusters the full matched set, so a badge's count only stays or falls as you zoom in.
  * - Clusters only form for `MIN_CLUSTER_POINTS` (10+) listings; pockets under 10 stay
  *   as individual price pills.
- * - The pin cap limits unclustered pills only. It never rebuilds the cluster index.
+ * - Queries Supercluster with a directional overscan margin so incoming pins are already
+ *   mounted as you pan, while `pinLimit` and counts remain scoped to the visible `bounds`.
  */
 export function computeMapMarkers(
   rankedListings: MatchedListing[],
@@ -204,7 +238,8 @@ export function computeMapMarkers(
   zoom: number,
   pinnedIds: Set<string>,
   supercluster: SuperclusterBundle | null,
-  pinLimit: MapPinLimit = DEFAULT_MAP_PIN_LIMIT
+  pinLimit: MapPinLimit = DEFAULT_MAP_PIN_LIMIT,
+  panLead?: PanLead
 ): MapMarkerResult {
   if (rankedListings.length === 0 || !supercluster) {
     return { pills: [], clusters: [], totalInView: 0, shownCount: 0, cappedCount: 0 };
@@ -221,13 +256,7 @@ export function computeMapMarkers(
   }
 
   const totalInView = inView.length;
-  if (totalInView === 0 && pinnedAll.length === 0) {
-    return { pills: [], clusters: [], totalInView: 0, shownCount: 0, cappedCount: 0 };
-  }
-
-  const queryBBox: [number, number, number, number] = bounds
-    ? [bounds.west, bounds.south, bounds.east, bounds.north]
-    : [-180, -85, 180, 85];
+  const queryBBox = overscanQueryBBox(bounds, panLead);
 
   const rawFeatures = supercluster.index.getClusters(queryBBox, Math.floor(zoom));
 
@@ -295,10 +324,31 @@ export function computeMapMarkers(
       (supercluster.rankById.get(b.listing.id) ?? Number.MAX_SAFE_INTEGER)
   );
 
-  const shownPills = pinLimit > 0 ? pills.slice(0, pinLimit) : pills.slice();
+  const inViewPills: MatchedListing[] = [];
+  const bufferPills: MatchedListing[] = [];
+  for (const m of pills) {
+    if (pointInBounds(m.pinLon, m.pinLat, bounds)) {
+      inViewPills.push(m);
+    } else {
+      bufferPills.push(m);
+    }
+  }
+
+  const shownInView = pinLimit > 0 ? inViewPills.slice(0, pinLimit) : inViewPills;
+  const shownPills = shownInView.slice();
   const shownIds = new Set(shownPills.map((m) => m.listing.id));
   for (const m of pinnedAll) {
     if (shownIds.has(m.listing.id) || !seenPillIds.has(m.listing.id)) continue;
+    shownPills.push(m);
+    shownIds.add(m.listing.id);
+  }
+
+  // Pre-mount offscreen overscan pills so they glide in during panning
+  // without taking pinLimit slots away from listings currently on screen.
+  const bufferCap = pinLimit > 0 ? Math.min(pinLimit, 120) : bufferPills.length;
+  for (let i = 0; i < bufferPills.length && i < bufferCap; i++) {
+    const m = bufferPills[i];
+    if (shownIds.has(m.listing.id)) continue;
     shownPills.push(m);
     shownIds.add(m.listing.id);
   }
@@ -307,7 +357,7 @@ export function computeMapMarkers(
     pills: shownPills,
     clusters,
     totalInView,
-    shownCount: shownPills.length,
-    cappedCount: Math.max(0, pills.length - shownPills.length),
+    shownCount: shownInView.length,
+    cappedCount: Math.max(0, inViewPills.length - shownInView.length),
   };
 }
