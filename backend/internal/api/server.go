@@ -657,7 +657,7 @@ func (s *Server) handleProvidersStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleFetchLiveRates(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireUser(w, r); !ok {
+	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
 	lp := s.providers.LiveRateProvider()

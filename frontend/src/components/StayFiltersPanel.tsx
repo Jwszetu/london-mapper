@@ -402,7 +402,7 @@ export function StayFiltersPanel({
                 ))}
               </select>
             </div>
-            {liveRatesEnabled && onFetchLiveRates && nuiteeInRadiusCount > 0 && (
+            {currentUser?.isAdmin && liveRatesEnabled && onFetchLiveRates && nuiteeInRadiusCount > 0 && (
               <div className="mt-2 border-t border-accent-border pt-2">
                 <button
                   type="button"
@@ -420,11 +420,9 @@ export function StayFiltersPanel({
                     : liveRatesLoadedCount > 0
                       ? `Refresh live hotel rates (${liveRatesLoadedCount} loaded)`
                       : `Check live hotel rates (${nuiteeInRadiusCount} in radius)`}
-                  {liveRatesMode && liveRatesMode !== 'live' && (
-                    <span className="rounded bg-white/20 px-1 py-0.25 text-[9px] uppercase">
-                      {liveRatesMode}
-                    </span>
-                  )}
+                  <span className="rounded bg-white/20 px-1 py-0.25 text-[9px] uppercase">
+                    {liveRatesMode && liveRatesMode !== 'live' ? `admin · ${liveRatesMode}` : 'admin'}
+                  </span>
                 </button>
                 {liveRatesError && (
                   <p role="status" className="mt-1 text-[10px] font-medium text-red-700">

@@ -379,7 +379,7 @@ func TestNuiteeAdminSyncAndLiveRatesEndpoint(t *testing.T) {
 		t.Fatalf("expected 200 for admin nuitee sync, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
-	// Authenticated user fetches live hotel rates in mock mode -> 200 keyed by listing ID
+	// Non-admin user is forbidden from calling /api/stays/live-rates -> 403
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(
 		http.MethodPost,
@@ -390,8 +390,23 @@ func TestNuiteeAdminSyncAndLiveRatesEndpoint(t *testing.T) {
 		req.AddCookie(c)
 	}
 	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-admin on /api/stays/live-rates, got %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	// Admin fetches live hotel rates in mock mode -> 200 keyed by listing ID
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(
+		http.MethodPost,
+		"/api/stays/live-rates",
+		bytes.NewBufferString(`{"hotelIds":["nuitee-lp-o2-ic","nuitee-lp-cw-novotel"],"checkIn":"2026-12-18","checkOut":"2026-12-20","adults":2}`),
+	)
+	for _, c := range admin {
+		req.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200 on /api/stays/live-rates, got %d (%s)", rec.Code, rec.Body.String())
+		t.Fatalf("expected 200 for admin on /api/stays/live-rates, got %d (%s)", rec.Code, rec.Body.String())
 	}
 	var ratesResp struct {
 		Mode  string                        `json:"mode"`
@@ -403,8 +418,8 @@ func TestNuiteeAdminSyncAndLiveRatesEndpoint(t *testing.T) {
 		t.Fatalf("unexpected live rates response: %+v", ratesResp)
 	}
 
-	// Disabled Nuitée server returns 503 on /api/stays/live-rates
-	disabledHandler := newTestServer(t, config.Config{AppEnv: "production", EnableScrapers: true})
+	// Disabled Nuitée server returns 503 on /api/stays/live-rates for admin
+	disabledHandler := newTestServer(t, config.Config{AppEnv: "production", EnableScrapers: true, AdminEmails: []string{"u@example.com"}})
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/api/auth/register", bytes.NewBufferString(`{"email":"u@example.com","password":"password123"}`))
 	disabledHandler.ServeHTTP(rec, req)
